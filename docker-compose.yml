@@ -1,0 +1,53 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api-1:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - .:/app
+      - shared-data:/app/data
+    environment:
+      PORT: 8080
+      INSTANCE_ID: hub-1
+      REDIS_URL: redis://redis:6379
+      ENABLE_SIMULATOR: "true"
+      BALL_INTERVAL_MS: "2800"
+      DB_PATH: /app/data/krikbuzz.db
+      CORS_ORIGIN: "*"
+    command: sh -c "npm run build:server && node dist-server/index.js"
+    depends_on:
+      - redis
+
+  api-2:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - .:/app
+      - shared-data:/app/data
+    environment:
+      PORT: 8080
+      INSTANCE_ID: hub-2
+      REDIS_URL: redis://redis:6379
+      ENABLE_SIMULATOR: "false"
+      DB_PATH: /app/data/krikbuzz.db
+      CORS_ORIGIN: "*"
+    command: sh -c "npm run build:server && node dist-server/index.js"
+    depends_on:
+      - redis
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api-1
+      - api-2
+
+volumes:
+  shared-data:

@@ -248,6 +248,12 @@ export function useMatchStream(
                     ? prev
                     : [...prev, msg.summary],
                 );
+              } else if (msg.type === 'match_reset') {
+                setBalls([]);
+                setSummaries([]);
+                setMyPredictions([]);
+                setLeaderboard([]);
+                lastSeqRef.current = 0;
               }
             },
           });

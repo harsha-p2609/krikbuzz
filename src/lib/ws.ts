@@ -7,6 +7,7 @@ export type WsIncomingMessage =
   | ({ type: 'chat'; message: ChatMessage } | ({ type: 'chat' } & ChatMessage))
   | { type: 'leaderboard'; leaderboard: LeaderboardEntry[] }
   | { type: 'innings_summary'; summary: InningsSummary }
+  | { type: 'match_reset'; matchId?: string }
   | { type: 'replay_complete'; count?: number };
 
 export interface MatchSocketCallbacks {

@@ -1,0 +1,89 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+function loadDotEnvFile(): void {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIndex = line.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = line.slice(0, eqIndex).trim();
+    let value = line.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+}
+
+loadDotEnvFile();
+
+export interface ServerConfig {
+  port: number;
+  host: string;
+  corsOrigins: string[];
+  jwtSecret: string;
+  jwtExpiresInSeconds: number;
+  dbPath: string;
+  redisUrl: string;
+  ballIntervalMs: number;
+  enableSimulator: boolean;
+  demoOversLimit: number;
+  adminName: string;
+  adminEmail: string;
+  adminPassword: string;
+  instanceId: string;
+  geminiApiKey: string;
+  geminiModel: string;
+  groqApiKey: string;
+  groqModel: string;
+  openRouterApiKey: string;
+  openRouterModel: string;
+}
+
+export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
+  const rawOrigins = process.env.CORS_ORIGIN || 'http://localhost:5173,http://localhost:5174';
+  const corsOrigins = rawOrigins
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  const parsedInterval = Number(process.env.BALL_INTERVAL_MS || '2800');
+  const parsedOvers = Number(process.env.DEMO_OVERS_LIMIT || '5');
+  const parsedExpiry = Number(process.env.JWT_EXPIRES_IN_SECONDS || '604800');
+
+  return {
+    port: Number(process.env.PORT || '8080'),
+    host: process.env.HOST || '0.0.0.0',
+    corsOrigins,
+    jwtSecret: process.env.JWT_SECRET || 'dev-only-change-me-krikbuzz-secret',
+    jwtExpiresInSeconds: Number.isFinite(parsedExpiry) && parsedExpiry > 0 ? parsedExpiry : 604800,
+    dbPath: process.env.DB_PATH || './data/krikbuzz.db',
+    redisUrl: (process.env.REDIS_URL || '').trim(),
+    ballIntervalMs:
+      Number.isFinite(parsedInterval) && parsedInterval >= 200 ? parsedInterval : 2800,
+    enableSimulator: (process.env.ENABLE_SIMULATOR || 'true').toLowerCase() !== 'false',
+    demoOversLimit:
+      Number.isFinite(parsedOvers) && parsedOvers >= 1 && parsedOvers <= 50 ? parsedOvers : 5,
+    adminName: process.env.ADMIN_NAME || 'Match Admin',
+    adminEmail: (process.env.ADMIN_EMAIL || 'admin@krikbuzz.local').toLowerCase(),
+    adminPassword: process.env.ADMIN_PASSWORD || 'admin123',
+    instanceId: process.env.INSTANCE_ID || `hub-${crypto.randomBytes(4).toString('hex')}`,
+    geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+    groqApiKey: (process.env.GROQ_API_KEY || '').trim(),
+    groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
+    openRouterApiKey: (process.env.OPENROUTER_API_KEY || '').trim(),
+    openRouterModel: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
+    ...overrides,
+  };
+}

@@ -4,12 +4,19 @@ node_modules/
 # Build outputs
 dist/
 dist-ssr/
+dist-server/
 *.local
 
 # Environment files
 .env
 .env.*
 !.env.example
+
+# Database files
+data/
+*.db
+*.db-wal
+*.db-shm
 
 # Editor and OS files
 .vscode/*

@@ -1,0 +1,330 @@
+import http from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { readConfig } from '../config.js';
+import { KrikbuzzDatabase } from '../db.js';
+import { AiService } from '../ai.js';
+import { PubSubBus } from '../pubsub.js';
+import { MatchSimulator } from '../simulator.js';
+import { MatchWebSocketHub } from '../wsHub.js';
+import { createApp } from '../app.js';
+import type { BallEvent } from '../types.js';
+
+interface RunningServer {
+  baseUrl: string;
+  wsBaseUrl: string;
+  db: KrikbuzzDatabase;
+  bus: PubSubBus;
+  wsHub: MatchWebSocketHub;
+  simulator: MatchSimulator;
+  server: http.Server;
+}
+
+describe('Krikbuzz Live backend contract tests', () => {
+  let ctx: RunningServer;
+  let fanToken = '';
+  let adminToken = '';
+
+  beforeAll(async () => {
+    const config = readConfig({
+      dbPath: ':memory:',
+      redisUrl: '',
+      enableSimulator: false,
+      ballIntervalMs: 2500,
+      demoOversLimit: 5,
+      jwtSecret: 'test-jwt-secret-key',
+      adminEmail: 'admin@krikbuzz.local',
+      adminPassword: 'admin123',
+      geminiApiKey: '',
+      groqApiKey: '',
+      openRouterApiKey: '',
+    });
+
+    const db = new KrikbuzzDatabase(config.dbPath);
+    db.seedAdmin(config.adminName, config.adminEmail, config.adminPassword);
+    db.ensureDemoMatch(config.demoOversLimit);
+
+    const bus = new PubSubBus('');
+    await bus.connect();
+
+    const ai = new AiService(config);
+    const simulator = new MatchSimulator(db, bus, ai, config.ballIntervalMs);
+
+    // Seed 3 initial deliveries.
+    await simulator.step();
+    await simulator.step();
+    await simulator.step();
+
+    const app = createApp({ config, db, bus, ai, simulator });
+    const server = http.createServer(app);
+    const wsHub = new MatchWebSocketHub(server, db, bus);
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Failed to bind test server');
+    }
+
+    ctx = {
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      wsBaseUrl: `ws://127.0.0.1:${address.port}`,
+      db,
+      bus,
+      wsHub,
+      simulator,
+      server,
+    };
+  });
+
+  afterAll(async () => {
+    ctx.simulator.stop();
+    await ctx.wsHub.close();
+    await ctx.bus.close();
+    await new Promise<void>((resolve) => ctx.server.close(() => resolve()));
+    ctx.db.close();
+  });
+
+  it('GET /api/health returns ok', async () => {
+    const res = await fetch(`${ctx.baseUrl}/api/health`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: 'ok' });
+  });
+
+  it('handles signup, login, and enforces fan vs admin roles on simulate', async () => {
+    const signupRes = await fetch(`${ctx.baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'fan1@example.com',
+        password: 'password123',
+        name: 'Fan One',
+        role: 'admin', // Must be ignored by server!
+      }),
+    });
+    expect(signupRes.status).toBe(201);
+    const signupBody = (await signupRes.json()) as { token: string; user: { role: string } };
+    expect(signupBody.user.role).toBe('fan');
+    fanToken = signupBody.token;
+
+    const unauthSim = await fetch(`${ctx.baseUrl}/api/matches/demo/simulate`, { method: 'POST' });
+    expect(unauthSim.status).toBe(401);
+
+    const fanSim = await fetch(`${ctx.baseUrl}/api/matches/demo/simulate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${fanToken}` },
+    });
+    expect(fanSim.status).toBe(403);
+
+    const adminLogin = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@krikbuzz.local', password: 'admin123' }),
+    });
+    expect(adminLogin.status).toBe(200);
+    const adminBody = (await adminLogin.json()) as { token: string; user: { role: string } };
+    expect(adminBody.user.role).toBe('admin');
+    adminToken = adminBody.token;
+
+    const adminSim = await fetch(`${ctx.baseUrl}/api/matches/demo/simulate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminSim.status).toBe(201);
+    const simulatedBall = (await adminSim.json()) as BallEvent;
+    expect(simulatedBall.seq).toBe(4);
+  });
+
+  it('GET /api/matches and /balls?since=<seq> return ordered balls', async () => {
+    const matchesRes = await fetch(`${ctx.baseUrl}/api/matches`);
+    expect(matchesRes.status).toBe(200);
+    const matchesBody = (await matchesRes.json()) as { matches: Array<{ id: string }> };
+    expect(matchesBody.matches.some((m) => m.id === 'demo')).toBe(true);
+
+    const ballsRes = await fetch(`${ctx.baseUrl}/api/matches/demo/balls?since=2`);
+    expect(ballsRes.status).toBe(200);
+    const ballsBody = (await ballsRes.json()) as { balls: BallEvent[] };
+    expect(ballsBody.balls.map((b) => b.seq)).toEqual([3, 4]);
+  });
+
+  it('replays missed balls strictly in order before live balls on WS reconnect', async () => {
+    const receivedSeqs: number[] = [];
+    const ws = new WebSocket(`${ctx.wsBaseUrl}/ws?matchId=demo&since=1`);
+
+    await new Promise<void>((resolve, reject) => {
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString()) as { type: string; seq?: number };
+        if (msg.type === 'ball' && typeof msg.seq === 'number') {
+          receivedSeqs.push(msg.seq);
+          if (receivedSeqs.length === 4) {
+            resolve();
+          }
+        }
+        if (msg.type === 'replay_complete') {
+          void fetch(`${ctx.baseUrl}/api/matches/demo/simulate`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${adminToken}` },
+          });
+        }
+      });
+      ws.on('error', reject);
+    });
+
+    ws.close();
+    expect(receivedSeqs).toEqual([2, 3, 4, 5]);
+  });
+
+  it('fans out a live ball to 50 concurrent WebSocket clients within 1 second', async () => {
+    const clientCount = 50;
+    const sockets: WebSocket[] = [];
+    const arrivalTimes: number[] = [];
+
+    const allReady = Array.from({ length: clientCount }, () => {
+      const ws = new WebSocket(`${ctx.wsBaseUrl}/ws?matchId=demo&since=5`);
+      sockets.push(ws);
+      return new Promise<void>((resolve, reject) => {
+        ws.on('message', (raw) => {
+          const msg = JSON.parse(raw.toString()) as { type: string };
+          if (msg.type === 'replay_complete') resolve();
+        });
+        ws.on('error', reject);
+      });
+    });
+
+    await Promise.all(allReady);
+
+    const start = Date.now();
+    const allReceived = sockets.map(
+      (ws) =>
+        new Promise<void>((resolve, reject) => {
+          const onMsg = (raw: WebSocket.RawData) => {
+            const msg = JSON.parse(raw.toString()) as { type: string; seq?: number };
+            if (msg.type === 'ball' && msg.seq === 6) {
+              arrivalTimes.push(Date.now() - start);
+              ws.off('message', onMsg);
+              resolve();
+            }
+          };
+          ws.on('message', onMsg);
+          ws.on('error', reject);
+        }),
+    );
+
+    await fetch(`${ctx.baseUrl}/api/matches/demo/simulate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+
+    await Promise.all(allReceived);
+    for (const ws of sockets) ws.close();
+
+    expect(arrivalTimes).toHaveLength(clientCount);
+    expect(Math.max(...arrivalTimes)).toBeLessThan(1000);
+  });
+
+  it('enforces prediction locking, no double predictions, and scores overs onto leaderboard', async () => {
+    // Over 1 already started.
+    const lockedRes = await fetch(`${ctx.baseUrl}/api/matches/demo/predictions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fanToken}`,
+      },
+      body: JSON.stringify({ innings: 1, over: 1, bucket: '6-10' }),
+    });
+    expect(lockedRes.status).toBe(409);
+
+    // Over 3 has not started yet.
+    const okRes = await fetch(`${ctx.baseUrl}/api/matches/demo/predictions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fanToken}`,
+      },
+      body: JSON.stringify({ innings: 1, over: 3, bucket: '6-10' }),
+    });
+    expect(okRes.status).toBe(201);
+
+    // Duplicate prediction for Over 3 rejected.
+    const dupRes = await fetch(`${ctx.baseUrl}/api/matches/demo/predictions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fanToken}`,
+      },
+      body: JSON.stringify({ innings: 1, over: 3, bucket: '11+' }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    // Advance simulator until Over 3 completes.
+    for (let i = 0; i < 24; i += 1) {
+      const stats = ctx.db.getOverStats('demo', 1, 3);
+      if (stats.legalBalls >= 6) break;
+      await ctx.simulator.step();
+    }
+
+    const boardRes = await fetch(`${ctx.baseUrl}/api/matches/demo/leaderboard`);
+    expect(boardRes.status).toBe(200);
+    const boardBody = (await boardRes.json()) as {
+      leaderboard: Array<{ userName: string; totalPredictions: number }>;
+    };
+    expect(boardBody.leaderboard.length).toBe(1);
+    expect(boardBody.leaderboard[0].userName).toBe('Fan One');
+    expect(boardBody.leaderboard[0].totalPredictions).toBe(1);
+  });
+
+  it('enforces chat moderation (HTTP 422) and rate limit (HTTP 429)', async () => {
+    const abusiveRes = await fetch(`${ctx.baseUrl}/api/matches/demo/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fanToken}`,
+      },
+      body: JSON.stringify({ text: 'You are an idiot' }),
+    });
+    expect(abusiveRes.status).toBe(422);
+
+    for (let i = 0; i < 5; i += 1) {
+      const ok = await fetch(`${ctx.baseUrl}/api/matches/demo/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${fanToken}`,
+        },
+        body: JSON.stringify({ text: `Great over number ${i + 1}` }),
+      });
+      expect(ok.status).toBe(201);
+    }
+
+    const limited = await fetch(`${ctx.baseUrl}/api/matches/demo/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fanToken}`,
+      },
+      body: JSON.stringify({ text: 'Sixth message within 10s' }),
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('Retry-After')).toBeTruthy();
+  });
+
+  it('answers Ask the Match from stored data and refuses unanswerable questions', async () => {
+    const validRes = await fetch(`${ctx.baseUrl}/api/matches/demo/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'Who is the top scorer?' }),
+    });
+    expect(validRes.status).toBe(200);
+    const validBody = (await validRes.json()) as { answer: string; refused: boolean };
+    expect(validBody.refused).toBe(false);
+    expect(validBody.answer.length).toBeGreaterThan(10);
+
+    const outOfScope = await fetch(`${ctx.baseUrl}/api/matches/demo/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'What will the weather be in London next Sunday?' }),
+    });
+    expect(outOfScope.status).toBe(200);
+    const refusedBody = (await outOfScope.json()) as { refused: boolean };
+    expect(refusedBody.refused).toBe(true);
+  });
+});
