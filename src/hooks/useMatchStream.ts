@@ -28,6 +28,7 @@ export function useMatchStream(
 
   const [match, setMatch] = useState<MatchSummary | null>(() => cached?.match || null);
   const [balls, setBalls] = useState<BallEvent[]>(() => cached?.balls || []);
+  const [latestLiveBall, setLatestLiveBall] = useState<BallEvent | null>(null);
   const [summaries, setSummaries] = useState<InningsSummary[]>(() => cached?.summaries || []);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [myPredictions, setMyPredictions] = useState<PredictionRecord[]>([]);
@@ -90,6 +91,15 @@ export function useMatchStream(
   const applyIncomingBalls = useCallback(
     (incoming: BallEvent[], options: { isLive: boolean; isReplay?: boolean }) => {
       if (incoming.length === 0) return;
+
+      if (options.isLive && !options.isReplay) {
+        const fresh = incoming
+          .filter((b) => b.seq > lastSeqRef.current)
+          .sort((a, b) => a.seq - b.seq);
+        if (fresh.length === 1) {
+          setLatestLiveBall(fresh[0]);
+        }
+      }
 
       setBalls((prev) => {
         const prevMaxSeq = prev.length > 0 ? prev[prev.length - 1].seq : 0;
@@ -213,6 +223,7 @@ export function useMatchStream(
             },
             onReset: () => {
               setBalls([]);
+              setLatestLiveBall(null);
               setSummaries([]);
               setMyPredictions([]);
               lastSeqRef.current = 0;
@@ -262,6 +273,7 @@ export function useMatchStream(
                 });
               } else if (msg.type === 'match_reset') {
                 setBalls([]);
+                setLatestLiveBall(null);
                 setSummaries([]);
                 setMyPredictions([]);
                 setLeaderboard([]);
@@ -369,6 +381,7 @@ export function useMatchStream(
   return {
     match,
     balls,
+    latestLiveBall,
     matchState,
     summaries,
     leaderboard,

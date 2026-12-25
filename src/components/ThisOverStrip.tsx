@@ -43,15 +43,23 @@ export function ThisOverStrip({ innings, allBalls }: ThisOverStripProps) {
           {displayedBalls.length === 0 ? (
             <span className="text-xs text-[#929292]">Waiting for first delivery</span>
           ) : (
-            displayedBalls.map((ball) => (
-              <span
-                key={ball.seq}
-                className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-1.5 text-xs font-semibold tabular-nums transition-transform ${ballBadgeClass(ball)}`}
-                title={`Seq ${ball.seq}: ${ball.commentary || `${ball.batter} off ${ball.bowler}`}`}
-              >
-                {getBallBadgeLabel(ball)}
-              </span>
-            ))
+            displayedBalls.map((ball, idx) => {
+              const isLatestInOver =
+                idx === displayedBalls.length - 1 &&
+                allBalls.length > 0 &&
+                ball.seq === allBalls[allBalls.length - 1].seq;
+              return (
+                <span
+                  key={ball.seq}
+                  className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-1.5 text-xs font-semibold tabular-nums transition-transform ${
+                    isLatestInOver ? 'animate-feed-in ring-2 ring-[#FF7939]/65 ring-offset-1 ring-offset-[#1C1C1C]' : ''
+                  } ${ballBadgeClass(ball)}`}
+                  title={`Seq ${ball.seq}: ${ball.commentary || `${ball.batter} off ${ball.bowler}`}`}
+                >
+                  {getBallBadgeLabel(ball)}
+                </span>
+              );
+            })
           )}
         </div>
       </div>

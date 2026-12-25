@@ -9,6 +9,7 @@ import {
 } from '../lib/notifications';
 import { storage } from '../lib/storage';
 import { ScoreboardHeader } from '../components/ScoreboardHeader';
+import { LiveBallVisualizer } from '../components/LiveBallVisualizer';
 import { ThisOverStrip } from '../components/ThisOverStrip';
 import { OverRunsChart } from '../components/OverRunsChart';
 import { BallFeed } from '../components/BallFeed';
@@ -132,6 +133,11 @@ export function MatchCentrePage() {
         notificationsSupported={notificationsSupported}
         onToggleWicketAlerts={handleToggleWicketAlerts}
         onReplay={stream.replayCatchUp}
+      />
+
+      <LiveBallVisualizer
+        latestBall={stream.balls.length > 0 ? stream.balls[stream.balls.length - 1] : null}
+        liveBallEvent={stream.latestLiveBall}
       />
 
       {user?.role === 'admin' && (
