@@ -216,8 +216,19 @@ How hallucinations are blocked:
 | Rate limiting | Redis sorted-set sliding window with local fallback | Accurate 5 msgs / 10s limit shared across `api-1` and `api-2` when Redis is enabled | Slight local drift only if Redis becomes temporarily unreachable |
 | Wicket alerts | Browser `Notification` API | Zero third-party push relay or VAPID key setup needed | Alerts fire while a tab/window is open rather than background OS push when completely closed |
 | Client fallback | `VITE_DATA_MODE=auto` probes `/api/health` | UI stays immediately demoable without a running server while connecting automatically to the live API when available | Adds one short health probe on first page load |
+| 3D login background | Lazy-loaded Three.js / React Three Fiber with procedural rigs and `InstancedMesh` crowd | Runs completely locally with zero external `.glb` downloads, single draw call for 1,560 spectators, code-split out of the main match-centre bundle, and WebGL / Error Boundary / `prefers-reduced-motion` fallbacks | Procedural articulated rigs are lighter and less detailed than mocap character assets, and the lazy chunk adds ~242 kB gzipped on `/login` |
 
-## 6. Scaling to 100,000 Concurrent Fans
+## 6. Frontend Visual Architecture
+
+- **Match Centre (`src/`)**: Dark sports-broadcasting palette (`#151515` canvas, `#1C1C1C` / `#242424` surfaces, `#2C2C2C` borders, `#FF7939` warm orange accents, `#F5F5F2` primary text, `#929292` muted secondary text) with `tabular-nums` oversized scores, live `OverRunsChart` (`src/components/OverRunsChart.tsx`), and restrained CSS animations respecting `prefers-reduced-motion`.
+- **Full-Screen 3D Auth Layer (`src/pages/AuthPage.tsx`, `src/components/three/`)**:
+  - **Layer 1 (`z-0`)**: `CricketBackgroundCanvas` locked to `position: fixed; inset: 0; width: 100vw; height: 100vh` rendering the full stadium (`CricketStadiumScene.tsx`) with procedural `CanvasTexture` turf/pitch/perimeter boards (`textures.ts`), 1,560 `InstancedMesh` animated spectators, 4 floodlight towers, and articulated 3D players executing a seamless 7.6s bowling/cover-drive/fielding cycle (`CricketPlayers.tsx`).
+  - **Layer 2 (`z-[1]`)**: Subtle uniform radial dark vignette (`pointer-events-none`) preserving full-screen stadium visibility.
+  - **Layer 3 (`z-10`)**: Transparent left column with branding, headline, and live `demo` match scoreboard preview.
+  - **Layer 4 (`z-10`)**: Transparent right column holding the floating translucent glassmorphism card (`max-w-[380px]`, `rgba(21,21,21,0.2)`, `backdrop-filter: blur(6px)`, `18px` radius).
+  - Camera framing shifts target slightly toward screen-right (negative X while looking toward `+Z`) so the central pitch, bowler, and batsman remain clear on the left-center while the stadium fills continuously behind both columns.
+
+## 7. Scaling to 100,000 Concurrent Fans
 
 What breaks first:
 1. **Single-node WebSocket fan-out CPU/RAM and OS file descriptors**: one process holding 100k open TCP sockets saturates memory, event-loop send loops, and `ulimit -n`.

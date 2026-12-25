@@ -37,35 +37,38 @@ export function BallFeed({ balls }: BallFeedProps) {
               (b) => b.innings === ball.innings && b.over === ball.over && b.isWicket,
             ).length
           : 0;
+        const isLatest = index === 0;
 
         return (
           <div key={ball.seq} className="space-y-2.5">
             {showOverBreak && (
-              <div className="flex items-center justify-between rounded-md bg-[#ECEFEA] px-3.5 py-2 text-xs font-semibold text-[#111815] tabular-nums">
+              <div className="flex items-center justify-between rounded-md border border-[#2C2C2C] bg-[#242424] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#F5F5F2] tabular-nums">
                 <span>
-                  End of Over {ball.over} ({ball.battingTeam}, Innings {ball.innings})
+                  End of Over {ball.over} ({ball.battingTeam}, Inn {ball.innings})
                 </span>
-                <span>
+                <span className="text-[#FF7939]">
                   {overRuns} run{overRuns === 1 ? '' : 's'}
-                  {overWickets > 0 ? `, ${overWickets} wicket${overWickets === 1 ? '' : 's'}` : ''}
+                  {overWickets > 0 ? `, ${overWickets} wkt${overWickets === 1 ? '' : 's'}` : ''}
                 </span>
               </div>
             )}
 
             <article
-              className={`rounded-lg border bg-white p-3.5 transition-colors ${
+              className={`rounded-lg border p-3.5 transition-colors ${
+                isLatest ? 'animate-feed-in' : ''
+              } ${
                 ball.isWicket
-                  ? 'border-red-200 bg-red-50/40'
+                  ? `border-[#5C2323] bg-[#2A1414]/65 ${isLatest ? 'animate-wicket-flash' : ''}`
                   : ball.runsOffBat === 6
-                    ? 'border-amber-200 bg-amber-50/30'
+                    ? 'border-[#593221] bg-[#281B15]/55'
                     : ball.runsOffBat === 4
-                      ? 'border-[#B6DDD0] bg-[#E6F3EE]/35'
-                      : 'border-[#E2E5E0]'
+                      ? 'border-[#3C3C3C] bg-[#222222]'
+                      : 'border-[#2C2C2C] bg-[#1C1C1C]'
               }`}
             >
               <div className="flex items-start gap-3">
-                <div className="flex shrink-0 flex-col items-center gap-1 pt-0.5">
-                  <span className="text-xs font-semibold text-[#4B5550] tabular-nums">
+                <div className="flex shrink-0 flex-col items-center gap-1.5 pt-0.5">
+                  <span className="text-xs font-semibold text-[#929292] tabular-nums">
                     {ball.over - 1}.{ball.ballInOver}
                   </span>
                   <span
@@ -77,19 +80,21 @@ export function BallFeed({ balls }: BallFeedProps) {
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#111815]">
-                      {ball.bowler} to {ball.batter}
+                    <p className="text-xs font-semibold text-[#F5F5F2]">
+                      {ball.bowler}{' '}
+                      <span className="font-normal text-[#929292]">to</span>{' '}
+                      {ball.batter}
                     </p>
-                    <span className="text-[11px] text-[#6B746F] tabular-nums">
-                      seq {ball.seq}
+                    <span className="text-[11px] text-[#737373] tabular-nums">
+                      #{ball.seq}
                     </span>
                   </div>
 
-                  <p className="mt-1 text-sm leading-relaxed text-[#1F2723]">
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#E2E2DD]">
                     {ball.commentary ? (
                       ball.commentary
                     ) : (
-                      <span className="text-[#6B746F]">
+                      <span className="text-[#929292]">
                         {ball.isWicket
                           ? `Wicket: ${ball.dismissedBatter || ball.batter} (${ball.wicketType || 'out'}). Generating commentary.`
                           : `${ball.totalRuns} run${ball.totalRuns === 1 ? '' : 's'} on this delivery. Generating commentary.`}

@@ -24,11 +24,11 @@ export function AdminControls({ onSimulate }: AdminControlsProps) {
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#0B6E4F]/30 bg-[#E6F3EE]/50 px-4 py-2.5 text-xs">
-      <div className="flex items-center gap-2 text-[#111815]">
-        <ShieldCheck className="h-4 w-4 text-[#0B6E4F]" aria-hidden="true" />
-        <span className="font-semibold">Admin control</span>
-        <span className="text-[#4B5550]">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#593221] bg-[#1C1C1C] px-4 py-2.5 text-xs">
+      <div className="flex items-center gap-2 text-[#F5F5F2]">
+        <ShieldCheck className="h-4 w-4 text-[#FF7939]" aria-hidden="true" />
+        <span className="font-semibold uppercase tracking-[0.05em]">Admin control</span>
+        <span className="text-[#929292]">
           {error
             ? error
             : lastTriggered
@@ -41,7 +41,7 @@ export function AdminControls({ onSimulate }: AdminControlsProps) {
         type="button"
         onClick={handleSimulate}
         disabled={busy}
-        className="inline-flex items-center gap-1.5 rounded-md bg-[#0B6E4F] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#09573F] disabled:opacity-60 cursor-pointer"
+        className="inline-flex items-center gap-1.5 rounded-md bg-[#FF7939] px-3 py-1.5 text-xs font-bold text-[#151515] transition-colors hover:bg-[#E86629] disabled:opacity-60 cursor-pointer"
       >
         <Play className="h-3.5 w-3.5" aria-hidden="true" />
         <span>{busy ? 'Simulating...' : 'Simulate next ball'}</span>

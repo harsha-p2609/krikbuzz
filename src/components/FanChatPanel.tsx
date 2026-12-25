@@ -62,18 +62,18 @@ export function FanChatPanel({ messages, user, onSend }: FanChatPanelProps) {
   return (
     <section
       aria-label="Fan chat"
-      className="flex flex-col overflow-hidden rounded-lg border border-[#E2E5E0] bg-white"
+      className="flex flex-col overflow-hidden rounded-lg border border-[#2C2C2C] bg-[#1C1C1C]"
     >
-      <div className="flex items-center justify-between border-b border-[#E2E5E0] px-4 py-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-[#111815]">
-          <MessageSquare className="h-4 w-4 text-[#0B6E4F]" aria-hidden="true" />
+      <div className="flex items-center justify-between border-b border-[#2C2C2C] px-4 py-3">
+        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#F5F5F2]">
+          <MessageSquare className="h-4 w-4 text-[#FF7939]" aria-hidden="true" />
           <span>Fan Chat</span>
         </h2>
-        <span className="text-[11px] text-[#4B5550]">Max 5 msgs / 10s · Moderated</span>
+        <span className="text-[11px] text-[#929292]">5 msgs / 10s · Moderated</span>
       </div>
 
       <div
-        className="max-h-[360px] min-h-[200px] space-y-2.5 overflow-y-auto bg-[#FAFBF9] p-3.5"
+        className="max-h-[360px] min-h-[200px] space-y-2.5 overflow-y-auto bg-[#151515] p-3.5"
         role="log"
         aria-live="polite"
       >
@@ -89,29 +89,29 @@ export function FanChatPanel({ messages, user, onSend }: FanChatPanelProps) {
             return (
               <div
                 key={msg.id}
-                className={`rounded-md border px-3 py-2 text-sm ${
+                className={`animate-feed-in rounded-md border px-3 py-2 text-sm ${
                   isMine
-                    ? 'border-[#B6DDD0] bg-[#E6F3EE]/60'
-                    : 'border-[#E2E5E0] bg-white'
+                    ? 'border-[#593221] bg-[#281B15]/70'
+                    : 'border-[#2C2C2C] bg-[#1C1C1C]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#111815]">
+                  <span className="font-semibold text-[#F5F5F2]">
                     {msg.userName}
                     {msg.role === 'admin' && (
-                      <span className="ml-1.5 rounded bg-[#111815] px-1.5 py-0.5 text-[10px] font-medium text-white">
+                      <span className="ml-1.5 rounded bg-[#FF7939] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#151515]">
                         admin
                       </span>
                     )}
                   </span>
-                  <span className="text-[11px] text-[#6B746F] tabular-nums">
+                  <span className="text-[11px] text-[#737373] tabular-nums">
                     {new Date(msg.timestamp).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
                   </span>
                 </div>
-                <p className="mt-1 break-words text-[#1F2723]">{msg.text}</p>
+                <p className="mt-1 break-words text-[#E2E2DD]">{msg.text}</p>
               </div>
             );
           })
@@ -119,32 +119,41 @@ export function FanChatPanel({ messages, user, onSend }: FanChatPanelProps) {
         <div ref={bottomRef} />
       </div>
 
-      <div className="border-t border-[#E2E5E0] bg-white p-3">
+      <div className="border-t border-[#2C2C2C] bg-[#1C1C1C] p-3">
         {error && (
           <div
             className={`mb-2.5 flex items-start gap-2 rounded-md border px-3 py-2 text-xs ${
               error.isModeration
-                ? 'border-red-300 bg-red-50 text-red-900'
-                : 'border-amber-300 bg-amber-50 text-amber-950'
+                ? 'border-[#5C2323] bg-[#2A1414] text-[#F5F5F2]'
+                : 'border-[#593221] bg-[#281B15] text-[#F5F5F2]'
             }`}
             role="alert"
           >
-            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <ShieldAlert
+              className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                error.isModeration ? 'text-[#EF4444]' : 'text-[#FF7939]'
+              }`}
+              aria-hidden="true"
+            />
             <span>
-              {error.isModeration && <strong>Moderation (HTTP 422): </strong>}
-              {error.status === 429 && <strong>Rate limit (HTTP 429): </strong>}
+              {error.isModeration && (
+                <strong className="text-[#EF4444]">Moderation (HTTP 422): </strong>
+              )}
+              {error.status === 429 && (
+                <strong className="text-[#FF7939]">Rate limit (HTTP 429): </strong>
+              )}
               {error.message}
             </span>
           </div>
         )}
 
         {!user ? (
-          <p className="py-1 text-center text-xs text-[#4B5550]">
-            <Link to="/login" className="font-semibold text-[#0B6E4F] hover:underline">
+          <p className="py-1 text-center text-xs text-[#929292]">
+            <Link to="/login" className="font-semibold text-[#FF7939] hover:underline">
               Log in
             </Link>{' '}
             or{' '}
-            <Link to="/signup" className="font-semibold text-[#0B6E4F] hover:underline">
+            <Link to="/signup" className="font-semibold text-[#FF7939] hover:underline">
               sign up
             </Link>{' '}
             to join fan chat.
@@ -166,15 +175,15 @@ export function FanChatPanel({ messages, user, onSend }: FanChatPanelProps) {
                   : 'Write a message about the match'
               }
               disabled={sending || cooldownSeconds > 0}
-              className="min-w-0 flex-1 rounded-md border border-[#CBD1C7] bg-white px-3 py-2 text-sm text-[#111815] placeholder:text-[#6B746F] focus:border-[#0B6E4F] focus:outline-none disabled:bg-[#F6F7F5]"
+              className="min-w-0 flex-1 rounded-md border border-[#2C2C2C] bg-[#151515] px-3 py-2 text-sm text-[#F5F5F2] placeholder:text-[#6E6E6E] focus:border-[#FF7939] focus:outline-none disabled:opacity-50"
             />
             <button
               type="submit"
               disabled={sending || cooldownSeconds > 0 || !text.trim()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#0B6E4F] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#09573F] disabled:opacity-50 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#FF7939] px-3.5 py-2 text-xs font-bold uppercase tracking-[0.05em] text-[#151515] transition-colors hover:bg-[#E86629] disabled:opacity-50 cursor-pointer"
               aria-label="Send message"
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">
                 {cooldownSeconds > 0 ? `${cooldownSeconds}s` : 'Send'}
               </span>

@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first real-time cricket match centre built with React, TypeScript, Vite, Tailwind CSS, Express, WebSockets (`ws`), SQLite (`node:sqlite`), and optional Redis pub/sub scaling.
+Mobile-first real-time cricket match centre built with React, TypeScript, Vite, Tailwind CSS, Three.js / React Three Fiber, Express, WebSockets (`ws`), SQLite (`node:sqlite`), and optional Redis pub/sub scaling.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence flow, ER data model, AI grounding pipeline, and scaling trade-offs.
 
@@ -23,7 +23,8 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence fl
 
 ## Features
 
-- **Live scoreboard and feed**: runs, wickets, overs (legal balls only), extras, current and required run rates, batter/bowler figures, fall of wickets, and sequenced ball-by-ball commentary.
+- **Live scoreboard and feed**: dark sports-broadcasting interface (`#151515` charcoal, `#1C1C1C` card surfaces, `#FF7939` warm orange accents, `#F5F5F2` off-white text) with oversized `tabular-nums` scores, runs, wickets, overs (legal balls only), extras, current and required run rates, batter/bowler figures, fall of wickets, `OverRunsChart` (runs per over with wicket dots), restrained animations (`prefers-reduced-motion` aware), and sequenced ball-by-ball commentary.
+- **3D cricket stadium login experience**: full-screen (`100vw x 100vh`) lazy-loaded Three.js + React Three Fiber stadium scene behind `/login` and `/signup` featuring procedural turf and 22-yard pitch textures, 1,560 `InstancedMesh` animated spectators, 4 floodlight towers, articulated 3D players playing a seamless 7.6s bowling/cover-drive/fielding loop, warm orange glassmorphism login panel (`rgba(21,21,21,0.2)`, `blur(6px)`, `max-w-[380px]`), password visibility toggle, and guest **`Continue as Fan`** entry.
 - **Reliable realtime replay**: WebSocket hub at `/ws?matchId=<id>&since=<seq>` replays missed deliveries in exact order while buffering live frames, deduplicating by `seq`, and handling `match_reset` when the `demo` match loops.
 - **Auth and roles**: `scrypt` password hashing with random salt, HS256 JWT Bearer auth, `GET /api/auth/me` session verification on load, server-side `fan` / `admin` role enforcement, and a startup guard that rejects the default `JWT_SECRET` when `NODE_ENV=production`.
 - **Over predictions and leaderboard**: pick `0-5`, `6-10`, or `11+` before an over starts. Locked when the over begins, enforced as one prediction per fan per over via a database `UNIQUE` constraint, scored on over completion (`10` exact, `3` adjacent, `0` miss), and pushed to the leaderboard.
@@ -54,7 +55,15 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence fl
 │   ├── types.ts               # Shared backend contract types
 │   ├── wsHub.ts               # WebSocket hub with ordered replay and single-serialize broadcast
 │   └── __tests__/contract.test.ts
-├── src/                       # React + TypeScript frontend (auto-connects or local demo fallback)
+├── src/                       # React + TypeScript frontend (dark broadcast UI, auto-connects or local demo)
+│   ├── components/
+│   │   ├── OverRunsChart.tsx  # Live runs-per-over bar chart with wicket indicators
+│   │   └── three/             # Lazy-loaded Three.js / React Three Fiber 3D stadium login scene
+│   │       ├── CricketBackgroundCanvas.tsx
+│   │       ├── CricketPlayers.tsx
+│   │       ├── CricketStadiumScene.tsx
+│   │       └── textures.ts
+│   └── pages/AuthPage.tsx     # Full-screen 3D login/signup with glass panel & Continue as Fan
 ├── tsconfig.server.json       # Backend TypeScript build config
 └── vite.config.ts             # Vite config with /api and /ws dev proxy to :8080
 ```
@@ -178,8 +187,8 @@ This project uses AI in two places:
 
 ### 1. Development assistance
 - **Tool:** Antigravity (Google DeepMind coding assistant).
-- **Used for:** Scaffolding the React/TypeScript frontend, Express/WebSocket/SQLite backend, pure-Node PNG icon generator, `Dockerfile`, GitHub Actions CI workflow, unit/contract tests, and `ARCHITECTURE.md` / `README.md` documentation.
-- **Verification:** All generated code was checked with `npm run typecheck`, `npm test` (21/21 passing including 50-client WebSocket fan-out under 1s), `npm run build` (both `dist/` and `dist-server/`), secret scans across git history, and manual source audits.
+- **Used for:** Scaffolding the React/TypeScript frontend (including the dark broadcast UI, `OverRunsChart`, and lazy-loaded Three.js / React Three Fiber 3D stadium login scene with procedural textures and articulated player rigs), Express/WebSocket/SQLite backend, pure-Node PNG icon generator, `Dockerfile`, GitHub Actions CI workflow, unit/contract tests, and `ARCHITECTURE.md` / `README.md` documentation.
+- **Verification:** All generated code was checked with `npm run typecheck`, `npm test` (21/21 passing including 50-client WebSocket fan-out under 1s), `npm run build` (both `dist/` with code-split Three.js chunk and `dist-server/`), secret scans across git history, and manual source audits.
 
 ### 2. Runtime AI integrations (`server/src/ai.ts`)
 - **Providers supported:** Gemini (`GEMINI_API_KEY`), Groq (`GROQ_API_KEY`), and OpenRouter (`OPENROUTER_API_KEY`).
@@ -190,7 +199,8 @@ This project uses AI in two places:
 
 ## Pre-launch checklist
 
-- [x] Favicon and PWA icons added (`public/favicon.svg`, `favicon-32x32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`)
+- [x] Dark sports-broadcasting theme (`#151515` charcoal, `#FF7939` warm orange), `OverRunsChart`, and warm-orange PWA icon set (`sw.js` v5)
+- [x] Full-screen lazy-loaded 3D cricket stadium login experience with glassmorphism card and guest `Continue as Fan` entry
 - [x] No "Made with AI" tag
 - [x] Privacy Policy page (`/privacy`)
 - [x] Terms and Conditions page (`/terms`)

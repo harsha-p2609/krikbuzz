@@ -7,12 +7,12 @@ interface ThisOverStripProps {
 }
 
 export function ballBadgeClass(ball: BallEvent): string {
-  if (ball.isWicket) return 'bg-[#B91C1C] text-white border-[#991B1B]';
-  if (ball.runsOffBat === 6) return 'bg-[#B45309] text-white border-[#92400E]';
-  if (ball.runsOffBat === 4) return 'bg-[#0B6E4F] text-white border-[#09573F]';
-  if (ball.extraType) return 'bg-[#ECEFEA] text-[#111815] border-[#CBD1C7]';
-  if (ball.totalRuns === 0) return 'bg-white text-[#4B5550] border-[#D5DAD2]';
-  return 'bg-[#E6F3EE] text-[#0B6E4F] border-[#B6DDD0]';
+  if (ball.isWicket) return 'bg-[#EF4444] text-[#151515] border-[#EF4444] font-bold';
+  if (ball.runsOffBat === 6) return 'bg-[#FF7939] text-[#151515] border-[#FF7939] font-bold';
+  if (ball.runsOffBat === 4) return 'bg-[#F5F5F2] text-[#151515] border-[#F5F5F2] font-bold';
+  if (ball.extraType) return 'bg-[#242424] text-[#F5F5F2] border-[#3C3C3C]';
+  if (ball.totalRuns === 0) return 'bg-[#151515] text-[#929292] border-[#2C2C2C]';
+  return 'bg-[#242424] text-[#F5F5F2] border-[#383838]';
 }
 
 export function ThisOverStrip({ innings, allBalls }: ThisOverStripProps) {
@@ -31,19 +31,22 @@ export function ThisOverStrip({ innings, allBalls }: ThisOverStripProps) {
   const overTotal = displayedBalls.reduce((sum, b) => sum + b.totalRuns, 0);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E2E5E0] bg-white px-4 py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-[#4B5550]">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#2C2C2C] bg-[#1C1C1C] px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#929292]">
           Over {displayedOver}
         </span>
-        <div className="flex flex-wrap items-center gap-1.5" aria-label={`Deliveries in over ${displayedOver}`}>
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          aria-label={`Deliveries in over ${displayedOver}`}
+        >
           {displayedBalls.length === 0 ? (
-            <span className="text-xs text-[#4B5550]">Waiting for first delivery</span>
+            <span className="text-xs text-[#929292]">Waiting for first delivery</span>
           ) : (
             displayedBalls.map((ball) => (
               <span
                 key={ball.seq}
-                className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-1.5 text-xs font-semibold tabular-nums ${ballBadgeClass(ball)}`}
+                className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-1.5 text-xs font-semibold tabular-nums transition-transform ${ballBadgeClass(ball)}`}
                 title={`Seq ${ball.seq}: ${ball.commentary || `${ball.batter} off ${ball.bowler}`}`}
               >
                 {getBallBadgeLabel(ball)}
@@ -53,8 +56,10 @@ export function ThisOverStrip({ innings, allBalls }: ThisOverStripProps) {
         </div>
       </div>
 
-      <span className="text-xs font-medium text-[#4B5550] tabular-nums">
-        This over: <strong className="font-semibold text-[#111815]">{overTotal}</strong> run{overTotal === 1 ? '' : 's'}
+      <span className="text-xs font-medium text-[#929292] tabular-nums">
+        This over{' '}
+        <strong className="ml-1 font-bold text-[#F5F5F2]">{overTotal}</strong>{' '}
+        run{overTotal === 1 ? '' : 's'}
       </span>
     </div>
   );

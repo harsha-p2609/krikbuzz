@@ -10,6 +10,7 @@ import {
 import { storage } from '../lib/storage';
 import { ScoreboardHeader } from '../components/ScoreboardHeader';
 import { ThisOverStrip } from '../components/ThisOverStrip';
+import { OverRunsChart } from '../components/OverRunsChart';
 import { BallFeed } from '../components/BallFeed';
 import { ScorecardTable } from '../components/ScorecardTable';
 import { PredictionsPanel } from '../components/PredictionsPanel';
@@ -62,7 +63,7 @@ export function MatchCentrePage() {
       <div className="space-y-4">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5550] hover:text-[#111815]"
+          className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.05em] text-[#929292] hover:text-[#F5F5F2]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to matches
@@ -77,7 +78,7 @@ export function MatchCentrePage() {
       <div className="space-y-4">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5550] hover:text-[#111815]"
+          className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.05em] text-[#929292] hover:text-[#F5F5F2]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to matches
@@ -93,10 +94,10 @@ export function MatchCentrePage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4B5550]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#929292]">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 font-medium hover:text-[#111815]"
+          className="inline-flex items-center gap-1.5 font-medium uppercase tracking-[0.05em] transition-colors hover:text-[#F5F5F2]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           All matches
@@ -111,10 +112,10 @@ export function MatchCentrePage() {
 
       {stream.connectionState === 'offline' && (
         <div
-          className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+          className="flex items-center gap-2 rounded-lg border border-[#593221] bg-[#281B15] px-4 py-2.5 text-xs text-[#F5F5F2]"
           role="status"
         >
-          <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <WifiOff className="h-4 w-4 shrink-0 text-[#FF7939]" aria-hidden="true" />
           <span>
             You are offline. Showing the cached scorecard up to seq {stream.lastSeq}. When network returns, missed balls replay automatically.
           </span>
@@ -139,6 +140,12 @@ export function MatchCentrePage() {
 
       <ThisOverStrip innings={stream.matchState.activeInnings} allBalls={stream.balls} />
 
+      <OverRunsChart
+        balls={stream.balls}
+        activeInnings={stream.matchState.activeInnings}
+        oversLimit={stream.match.oversLimit}
+      />
+
       {stream.summaries.length > 0 && (
         <div className="space-y-2.5">
           {stream.summaries.map((summary) => (
@@ -148,19 +155,19 @@ export function MatchCentrePage() {
       )}
 
       {/* Mobile tabbed workspace */}
-      <div className="lg:hidden space-y-4">
+      <div className="space-y-4 lg:hidden">
         <div
           role="tablist"
           aria-label="Match centre sections"
-          className="flex gap-1 overflow-x-auto rounded-lg border border-[#E2E5E0] bg-white p-1"
+          className="flex gap-1 overflow-x-auto rounded-lg border border-[#2C2C2C] bg-[#1C1C1C] p-1"
         >
           {(
             [
-              ['live', 'Commentary'],
+              ['live', 'Feed'],
               ['scorecard', 'Scorecard'],
               ['predict', 'Predict'],
               ['chat', 'Chat'],
-              ['ask', 'Ask'],
+              ['ask', 'Q&A'],
             ] as const
           ).map(([key, label]) => {
             const active = mobileTab === key;
@@ -171,10 +178,10 @@ export function MatchCentrePage() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setMobileTab(key)}
-                className={`flex-1 whitespace-nowrap rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                className={`flex-1 whitespace-nowrap rounded-md px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#0B6E4F] text-white'
-                    : 'text-[#4B5550] hover:bg-[#F1F3EF] hover:text-[#111815]'
+                    ? 'bg-[#FF7939] text-[#151515]'
+                    : 'text-[#929292] hover:bg-[#242424] hover:text-[#F5F5F2]'
                 }`}
               >
                 {label}
@@ -215,13 +222,13 @@ export function MatchCentrePage() {
           <div
             role="tablist"
             aria-label="Primary match view"
-            className="inline-flex rounded-lg border border-[#E2E5E0] bg-white p-1"
+            className="inline-flex rounded-lg border border-[#2C2C2C] bg-[#1C1C1C] p-1"
           >
             {(
               [
                 ['live', 'Ball-by-ball'],
                 ['scorecard', 'Scorecard'],
-                ['ask', 'Ask the Match'],
+                ['ask', 'Stats Q&A'],
               ] as const
             ).map(([key, label]) => {
               const active = desktopLeftTab === key;
@@ -232,10 +239,10 @@ export function MatchCentrePage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setDesktopLeftTab(key)}
-                  className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`rounded-md px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#0B6E4F] text-white'
-                      : 'text-[#4B5550] hover:bg-[#F1F3EF] hover:text-[#111815]'
+                      ? 'bg-[#FF7939] text-[#151515]'
+                      : 'text-[#929292] hover:bg-[#242424] hover:text-[#F5F5F2]'
                   }`}
                 >
                   {label}
@@ -251,11 +258,11 @@ export function MatchCentrePage() {
           </div>
         </div>
 
-        <aside className="space-y-4 sticky top-[72px]">
+        <aside className="sticky top-[72px] space-y-4">
           <div
             role="tablist"
             aria-label="Fan engagement tools"
-            className="flex rounded-lg border border-[#E2E5E0] bg-white p-1"
+            className="flex rounded-lg border border-[#2C2C2C] bg-[#1C1C1C] p-1"
           >
             {(
               [
@@ -272,10 +279,10 @@ export function MatchCentrePage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setDesktopRightTab(key)}
-                  className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`flex-1 rounded-md px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#111815] text-white'
-                      : 'text-[#4B5550] hover:bg-[#F1F3EF] hover:text-[#111815]'
+                      ? 'bg-[#242424] text-[#FF7939] border border-[#3C3C3C]'
+                      : 'text-[#929292] hover:bg-[#242424] hover:text-[#F5F5F2] border border-transparent'
                   }`}
                 >
                   {label}

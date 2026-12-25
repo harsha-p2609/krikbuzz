@@ -64,15 +64,15 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
   return (
     <section
       aria-label="Ask the match"
-      className="space-y-4 rounded-lg border border-[#E2E5E0] bg-white p-4"
+      className="space-y-4 rounded-lg border border-[#2C2C2C] bg-[#1C1C1C] p-4"
     >
       <div>
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-[#111815]">
-          <HelpCircle className="h-4 w-4 text-[#0B6E4F]" aria-hidden="true" />
-          <span>Ask the Match</span>
+        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#F5F5F2]">
+          <HelpCircle className="h-4 w-4 text-[#FF7939]" aria-hidden="true" />
+          <span>Match Stats Q&amp;A</span>
         </h2>
-        <p className="mt-1 text-xs text-[#4B5550]">
-          Answers strictly from stored ball-by-ball records. Questions outside recorded data are refused.
+        <p className="mt-1.5 text-xs text-[#929292]">
+          Grounded strictly in stored ball-by-ball records. Questions outside recorded data are refused.
         </p>
       </div>
 
@@ -87,7 +87,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Ask about score, top scorer, bowler, wickets..."
           disabled={loading}
-          className="min-w-0 flex-1 rounded-md border border-[#CBD1C7] bg-white px-3 py-2 text-sm text-[#111815] placeholder:text-[#6B746F] focus:border-[#0B6E4F] focus:outline-none"
+          className="min-w-0 flex-1 rounded-md border border-[#2C2C2C] bg-[#151515] px-3 py-2 text-sm text-[#F5F5F2] placeholder:text-[#6E6E6E] focus:border-[#FF7939] focus:outline-none"
         />
         {voice.supported && (
           <button
@@ -97,8 +97,8 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
             aria-pressed={voice.listening}
             className={`inline-flex shrink-0 items-center justify-center rounded-md border px-2.5 py-2 transition-colors cursor-pointer ${
               voice.listening
-                ? 'border-red-300 bg-red-50 text-red-700'
-                : 'border-[#CBD1C7] bg-white text-[#111815] hover:bg-[#F1F3EF]'
+                ? 'border-[#5C2323] bg-[#2A1414] text-[#EF4444]'
+                : 'border-[#2C2C2C] bg-[#242424] text-[#F5F5F2] hover:border-[#3C3C3C]'
             }`}
           >
             {voice.listening ? (
@@ -111,9 +111,9 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         <button
           type="submit"
           disabled={loading || !question.trim()}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#0B6E4F] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#09573F] disabled:opacity-50 cursor-pointer"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#FF7939] px-3.5 py-2 text-xs font-bold uppercase tracking-[0.05em] text-[#151515] transition-colors hover:bg-[#E86629] disabled:opacity-50 cursor-pointer"
         >
-          <Send className="h-4 w-4" aria-hidden="true" />
+          <Send className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">{loading ? 'Checking...' : 'Ask'}</span>
         </button>
       </form>
@@ -128,7 +128,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
             type="button"
             onClick={() => submitQuestion(q)}
             disabled={loading}
-            className="rounded-full border border-[#E2E5E0] bg-[#F6F7F5] px-2.5 py-1 text-xs font-medium text-[#111815] hover:bg-[#ECEFEA] disabled:opacity-50 cursor-pointer"
+            className="rounded-full border border-[#2C2C2C] bg-[#151515] px-3 py-1 text-xs font-medium text-[#C8C8C4] transition-colors hover:border-[#593221] hover:text-[#FF7939] disabled:opacity-50 cursor-pointer"
           >
             {q}
           </button>
@@ -136,23 +136,25 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
       </div>
 
       {history.length > 0 && (
-        <div className="space-y-2.5 border-t border-[#ECEFEA] pt-3">
+        <div className="space-y-2.5 border-t border-[#2C2C2C] pt-3">
           {history.map((item) => (
             <article
               key={item.id}
-              className={`rounded-md border p-3 text-sm ${
+              className={`animate-feed-in rounded-md border p-3.5 text-sm ${
                 item.refused
-                  ? 'border-amber-200 bg-amber-50/60'
-                  : 'border-[#E2E5E0] bg-[#FAFBF9]'
+                  ? 'border-[#593221] bg-[#281B15]/60'
+                  : 'border-[#2C2C2C] bg-[#151515]'
               }`}
             >
-              <p className="text-xs font-semibold text-[#4B5550]">Q: {item.question}</p>
-              <p className="mt-1.5 leading-relaxed text-[#111815]">{item.answer}</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#929292]">
+                Query: <span className="normal-case tracking-normal text-[#F5F5F2]">{item.question}</span>
+              </p>
+              <p className="mt-2 leading-relaxed text-[#F5F5F2]">{item.answer}</p>
               {typeof item.dataPointsUsed === 'number' && (
-                <p className="mt-1.5 text-[11px] text-[#6B746F] tabular-nums">
+                <p className="mt-2 text-[11px] text-[#737373] tabular-nums">
                   {item.refused
                     ? 'Refused: outside recorded match data'
-                    : `Grounded in ${item.dataPointsUsed} stored deliver${item.dataPointsUsed === 1 ? 'y' : 'ies'}`}
+                    : `Source: ${item.dataPointsUsed} stored deliver${item.dataPointsUsed === 1 ? 'y' : 'ies'}`}
                 </p>
               )}
             </article>

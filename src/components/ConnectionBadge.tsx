@@ -13,24 +13,18 @@ const LABELS: Record<ConnectionState, string> = {
   live: 'Live',
   replaying: 'Catching up',
   reconnecting: 'Reconnecting',
-  offline: 'Offline scorecard',
-  simulation: 'Demo simulation',
+  offline: 'Offline',
+  simulation: 'Demo live',
 };
 
-export function ConnectionBadge({ state, lastSeq, dark = false, onReplay }: ConnectionBadgeProps) {
+export function ConnectionBadge({ state, lastSeq, onReplay }: ConnectionBadgeProps) {
   const isPulsing = state === 'live' || state === 'simulation';
   const dotColor =
-    state === 'live'
-      ? 'bg-red-500'
-      : state === 'simulation'
-        ? 'bg-emerald-400'
-        : state === 'replaying' || state === 'connecting' || state === 'reconnecting'
-          ? 'bg-amber-400'
-          : 'bg-neutral-400';
-
-  const surfaceClass = dark
-    ? 'border-white/15 bg-white/10 text-neutral-100'
-    : 'border-[#E2E5E0] bg-white text-[#111815]';
+    state === 'live' || state === 'simulation'
+      ? 'bg-[#FF7939]'
+      : state === 'replaying' || state === 'connecting' || state === 'reconnecting'
+        ? 'bg-[#F5F5F2]'
+        : 'bg-[#666666]';
 
   const Icon =
     state === 'offline'
@@ -44,18 +38,25 @@ export function ConnectionBadge({ state, lastSeq, dark = false, onReplay }: Conn
   return (
     <div className="inline-flex flex-wrap items-center gap-2">
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${surfaceClass}`}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] ${
+          isPulsing
+            ? 'border-[#593221] bg-[#281B15] text-[#FF7939]'
+            : 'border-[#2C2C2C] bg-[#242424] text-[#F5F5F2]'
+        }`}
         role="status"
         aria-live="polite"
       >
         <span
-          className={`h-2 w-2 rounded-full ${dotColor} ${isPulsing ? 'animate-live-dot' : ''}`}
+          className={`h-1.5 w-1.5 rounded-full ${dotColor} ${isPulsing ? 'animate-live-dot' : ''}`}
           aria-hidden="true"
         />
-        <Icon className={`h-3.5 w-3.5 ${state === 'replaying' || state === 'reconnecting' ? 'animate-spin' : ''}`} aria-hidden="true" />
+        <Icon
+          className={`h-3 w-3 ${state === 'replaying' || state === 'reconnecting' ? 'animate-spin' : ''}`}
+          aria-hidden="true"
+        />
         <span>{LABELS[state]}</span>
-        <span className={`tabular-nums ${dark ? 'text-neutral-300' : 'text-[#4B5550]'}`}>
-          seq {lastSeq}
+        <span className="text-[#929292] font-medium normal-case tracking-normal tabular-nums">
+          #{lastSeq}
         </span>
       </span>
 
@@ -63,14 +64,10 @@ export function ConnectionBadge({ state, lastSeq, dark = false, onReplay }: Conn
         <button
           type="button"
           onClick={onReplay}
-          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-            dark
-              ? 'border-white/20 text-neutral-200 hover:bg-white/10'
-              : 'border-[#E2E5E0] bg-white text-[#111815] hover:bg-[#ECEFEA]'
-          }`}
+          className="inline-flex items-center gap-1 rounded-full border border-[#2C2C2C] bg-[#242424] px-2.5 py-1 text-[11px] font-medium text-[#F5F5F2] transition-colors hover:border-[#3C3C3C] hover:bg-[#2C2C2C] cursor-pointer"
           title="Reconnect and replay any missed deliveries after current sequence number"
         >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+          <RefreshCw className="h-3 w-3 text-[#929292]" aria-hidden="true" />
           <span>Sync</span>
         </button>
       )}
