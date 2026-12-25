@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { readConfig } from '../config.js';
 import { KrikbuzzDatabase } from '../db.js';
-import { AiService } from '../ai.js';
+import { AiService, isGroundedText } from '../ai.js';
 import { PubSubBus } from '../pubsub.js';
 import { MatchSimulator } from '../simulator.js';
 import { MatchWebSocketHub } from '../wsHub.js';
@@ -84,10 +84,21 @@ describe('Krikbuzz Live backend contract tests', () => {
     ctx.db.close();
   });
 
-  it('GET /api/health returns ok', async () => {
+  it('GET /api/health returns ok and security headers are set', async () => {
     const res = await fetch(`${ctx.baseUrl}/api/health`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'ok' });
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+  });
+
+  it('returns HTTP 400 on malformed JSON bodies', async () => {
+    const res = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json',
+    });
+    expect(res.status).toBe(400);
   });
 
   it('handles signup, login, and enforces fan vs admin roles on simulate', async () => {
@@ -132,6 +143,27 @@ describe('Krikbuzz Live backend contract tests', () => {
     expect(adminSim.status).toBe(201);
     const simulatedBall = (await adminSim.json()) as BallEvent;
     expect(simulatedBall.seq).toBe(4);
+  });
+
+  it('handles GET /api/auth/me and GET /api/matches/:id', async () => {
+    const noAuth = await fetch(`${ctx.baseUrl}/api/auth/me`);
+    expect(noAuth.status).toBe(401);
+
+    const meRes = await fetch(`${ctx.baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${fanToken}` },
+    });
+    expect(meRes.status).toBe(200);
+    const meBody = (await meRes.json()) as { user: { role: string; email: string } };
+    expect(meBody.user.role).toBe('fan');
+    expect(meBody.user.email).toBe('fan1@example.com');
+
+    const matchRes = await fetch(`${ctx.baseUrl}/api/matches/demo`);
+    expect(matchRes.status).toBe(200);
+    const matchBody = (await matchRes.json()) as { match: { id: string } };
+    expect(matchBody.match.id).toBe('demo');
+
+    const missingRes = await fetch(`${ctx.baseUrl}/api/matches/does-not-exist`);
+    expect(missingRes.status).toBe(404);
   });
 
   it('GET /api/matches and /balls?since=<seq> return ordered balls', async () => {
@@ -326,5 +358,36 @@ describe('Krikbuzz Live backend contract tests', () => {
     expect(outOfScope.status).toBe(200);
     const refusedBody = (await outOfScope.json()) as { refused: boolean };
     expect(refusedBody.refused).toBe(true);
+  });
+
+  it('validates numeric grounding and rejects invented numbers', () => {
+    const facts = { batter: 'R. Sharma', runs: 24, balls: 12, strikeRate: 200 };
+    expect(isGroundedText('R. Sharma scored 24 off 12 balls.', facts)).toBe(true);
+    expect(isGroundedText('R. Sharma hit 99 off 12 balls.', facts)).toBe(false);
+  });
+
+  it('persists async ball commentary and generates a 3-highlight innings summary', async () => {
+    // Advance until innings 1 completes (5 overs limit in test config).
+    for (let i = 0; i < 45; i += 1) {
+      if (ctx.db.getSummaries('demo').some((s) => s.innings === 1)) break;
+      await ctx.simulator.step();
+    }
+
+    // Allow microtask async commentary writes to settle.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const ballsRes = await fetch(`${ctx.baseUrl}/api/matches/demo/balls?since=0`);
+    const ballsBody = (await ballsRes.json()) as { balls: BallEvent[] };
+    expect(ballsBody.balls.length).toBeGreaterThan(0);
+    expect(ballsBody.balls.every((b) => typeof b.commentary === 'string' && b.commentary.length > 0)).toBe(true);
+
+    const summariesRes = await fetch(`${ctx.baseUrl}/api/matches/demo/summaries`);
+    expect(summariesRes.status).toBe(200);
+    const summariesBody = (await summariesRes.json()) as {
+      summaries: Array<{ innings: number; highlights: string[] }>;
+    };
+    const inn1 = summariesBody.summaries.find((s) => s.innings === 1);
+    expect(inn1).toBeDefined();
+    expect(inn1!.highlights).toHaveLength(3);
   });
 });

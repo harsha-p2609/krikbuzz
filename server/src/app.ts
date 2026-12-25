@@ -1,4 +1,11 @@
-import express, { type NextFunction, type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import express, {
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import cors from 'cors';
 import type { ServerConfig } from './config.js';
 import type { KrikbuzzDatabase } from './db.js';
@@ -15,6 +22,14 @@ import {
 
 const VALID_BUCKETS = new Set<PredictionBucket>(['0-5', '6-10', '11+']);
 
+function asyncHandler(
+  fn: (req: AuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>,
+): RequestHandler {
+  return (req, res, next) => {
+    void Promise.resolve(fn(req as AuthenticatedRequest, res, next)).catch(next);
+  };
+}
+
 export interface AppDependencies {
   config: ServerConfig;
   db: KrikbuzzDatabase;
@@ -26,13 +41,18 @@ export interface AppDependencies {
 export function createApp(deps: AppDependencies) {
   const { config, db, bus, ai, simulator } = deps;
   const app = express();
-  const chatWindowByUser = new Map<string, number[]>();
 
   const { requireAuth, requireRole } = createAuthMiddleware(config.jwtSecret, (userId) =>
     db.findUserById(userId),
   );
 
   app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(
     cors({
       origin: config.corsOrigins.includes('*') ? true : config.corsOrigins,
@@ -57,6 +77,10 @@ export function createApp(deps: AppDependencies) {
   });
 
   // ---------------- Auth (M1) ----------------
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
+    res.json({ user: req.user });
+  });
+
   app.post('/api/auth/signup', (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -114,6 +138,15 @@ export function createApp(deps: AppDependencies) {
   // ---------------- Matches & Balls (M2, M3) ----------------
   app.get('/api/matches', (_req, res) => {
     res.json({ matches: db.getMatches() });
+  });
+
+  app.get('/api/matches/:id', (req, res) => {
+    const match = db.getMatch(req.params.id);
+    if (!match) {
+      res.status(404).json({ error: 'Match not found.' });
+      return;
+    }
+    res.json({ match });
   });
 
   app.get('/api/matches/:id/balls', (req, res) => {
@@ -218,85 +251,90 @@ export function createApp(deps: AppDependencies) {
     res.json({ messages: db.getChatHistory(match.id, 100) });
   });
 
-  app.post('/api/matches/:id/chat', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
+  app.post(
+    '/api/matches/:id/chat',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const match = db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
 
-    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    if (!text) {
-      res.status(400).json({ error: 'Message text cannot be empty.' });
-      return;
-    }
-    if (text.length > 280) {
-      res.status(400).json({ error: 'Message must be 280 characters or fewer.' });
-      return;
-    }
+      const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      if (!text) {
+        res.status(400).json({ error: 'Message text cannot be empty.' });
+        return;
+      }
+      if (text.length > 280) {
+        res.status(400).json({ error: 'Message must be 280 characters or fewer.' });
+        return;
+      }
 
-    // Rate limit: 5 messages per 10 seconds per user.
-    const now = Date.now();
-    const userId = req.user!.id;
-    const recent = (chatWindowByUser.get(userId) || []).filter((ts) => now - ts < 10_000);
-    if (recent.length >= 5) {
-      const retryAfter = Math.max(1, Math.ceil((10_000 - (now - recent[0])) / 1000));
-      res.setHeader('Retry-After', String(retryAfter));
-      res.status(429).json({
-        error: `Rate limit reached: max 5 messages per 10 seconds. Try again in ${retryAfter}s.`,
+      // Rate limit: 5 messages per 10 seconds per user (shared via Redis when configured).
+      const userId = req.user!.id;
+      const rateKey = `chat:${match.id}:${userId}`;
+      const limitCheck = await bus.checkRateLimit(rateKey, 5, 10_000);
+      if (!limitCheck.allowed) {
+        res.setHeader('Retry-After', String(limitCheck.retryAfterSeconds));
+        res.status(429).json({
+          error: `Rate limit reached: max 5 messages per 10 seconds. Try again in ${limitCheck.retryAfterSeconds}s.`,
+        });
+        return;
+      }
+
+      // Moderation check before saving or broadcasting (HTTP 422 on abuse).
+      const moderation = await ai.moderateChat(text);
+      if (!moderation.allowed) {
+        res.status(422).json({
+          error: moderation.reason || 'Message blocked by moderation policy.',
+        });
+        return;
+      }
+
+      await bus.recordRateLimitEvent(rateKey, 10_000);
+
+      const message = db.insertChatMessage({
+        matchId: match.id,
+        userId,
+        userName: req.user!.name,
+        role: req.user!.role,
+        text,
       });
-      return;
-    }
 
-    // Moderation check before saving or broadcasting (HTTP 422 on abuse).
-    const moderation = await ai.moderateChat(text);
-    if (!moderation.allowed) {
-      res.status(422).json({
-        error: moderation.reason || 'Message blocked by moderation policy.',
-      });
-      return;
-    }
-
-    recent.push(now);
-    chatWindowByUser.set(userId, recent);
-
-    const message = db.insertChatMessage({
-      matchId: match.id,
-      userId,
-      userName: req.user!.name,
-      role: req.user!.role,
-      text,
-    });
-
-    await bus.publish({ kind: 'chat', matchId: match.id, message });
-    res.status(201).json(message);
-  });
+      await bus.publish({ kind: 'chat', matchId: match.id, message });
+      res.status(201).json(message);
+    }),
+  );
 
   // ---------------- Ask the Match (M6b) ----------------
-  app.post('/api/matches/:id/ask', async (req, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
+  app.post(
+    '/api/matches/:id/ask',
+    asyncHandler(async (req, res) => {
+      const match = db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
 
-    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
-    if (!question) {
-      res.status(400).json({ error: 'Question cannot be empty.' });
-      return;
-    }
+      const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+      if (!question) {
+        res.status(400).json({ error: 'Question cannot be empty.' });
+        return;
+      }
 
-    const balls = db.getAllBalls(match.id);
-    const answer = await ai.answerMatchQuestion(match, balls, question);
-    res.json(answer);
-  });
+      const balls = db.getAllBalls(match.id);
+      const answer = await ai.answerMatchQuestion(match, balls, question);
+      res.json(answer);
+    }),
+  );
 
   // ---------------- Admin Simulator Trigger (M1, M2) ----------------
   app.post(
     '/api/matches/:id/simulate',
     requireAuth,
     requireRole('admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (req.params.id !== 'demo') {
         res.status(404).json({ error: 'Simulation is only enabled for match "demo".' });
         return;
@@ -304,17 +342,35 @@ export function createApp(deps: AppDependencies) {
 
       const ball = await simulator.step();
       if (!ball) {
-        res.status(409).json({ error: 'Simulator is busy advancing the previous ball. Retry shortly.' });
+        res.status(409).json({
+          error: 'Simulator is busy advancing the previous ball. Retry shortly.',
+        });
         return;
       }
       res.status(201).json(ball);
-    },
+    }),
   );
 
   // Unknown API route handler.
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
+
+  // Serve built frontend bundle in single-container production deployments.
+  if (config.serveStatic) {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const indexHtml = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexHtml)) {
+      app.use(express.static(distDir));
+      app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api/') || req.path.startsWith('/ws')) {
+          next();
+          return;
+        }
+        res.sendFile(indexHtml);
+      });
+    }
+  }
 
   // Global error handler.
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

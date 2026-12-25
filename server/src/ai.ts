@@ -489,11 +489,56 @@ export class AiService {
       );
     }
 
+    const fallbackHighlights = highlights.slice(0, 3);
+
+    if (this.hasLlmProvider()) {
+      const facts = {
+        innings,
+        battingTeam: inn.battingTeam,
+        score: `${inn.runs}/${inn.wickets}`,
+        overs: inn.overs,
+        runRate: inn.runRate,
+        fours,
+        sixes,
+        topBatter: topBatter
+          ? { name: topBatter.name, runs: topBatter.runs, balls: topBatter.balls }
+          : null,
+        topBowler: topBowler
+          ? {
+              name: topBowler.name,
+              wickets: topBowler.wickets,
+              runsConceded: topBowler.runsConceded,
+              overs: topBowler.overs,
+            }
+          : null,
+      };
+      const llmReply = await this.callLlm(
+        'Write exactly 3 short factual cricket innings highlights separated by newlines using ONLY the JSON facts provided. No bullet symbols, no emojis, no em dashes, and never invent numbers.',
+        JSON.stringify(facts),
+        4000,
+      );
+      if (llmReply) {
+        const lines = llmReply
+          .split(/\r?\n/)
+          .map((l) => l.replace(/^[-*\d.)\s]+/, '').replace(/\u2014/g, '-').trim())
+          .filter(Boolean);
+        if (lines.length === 3 && lines.every((line) => isGroundedText(line, facts))) {
+          return {
+            innings,
+            battingTeam: inn.battingTeam,
+            score: `${inn.runs}/${inn.wickets} (${inn.overs})`,
+            highlights: lines,
+            generatedAt: new Date().toISOString(),
+          };
+        }
+      }
+    }
+
     return {
       innings,
       battingTeam: inn.battingTeam,
       score: `${inn.runs}/${inn.wickets} (${inn.overs})`,
-      highlights: highlights.slice(0, 3),
+      highlights: fallbackHighlights,
       generatedAt: new Date().toISOString(),
     };
   }

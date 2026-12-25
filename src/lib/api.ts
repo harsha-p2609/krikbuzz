@@ -114,6 +114,16 @@ export const api = {
     });
   },
 
+  async me(): Promise<{ user: AuthResponse['user'] }> {
+    const mode = await detectDataMode();
+    if (mode === 'mock') {
+      const user = localDemoEngine.resolveUser(storage.getToken());
+      if (!user) throw new ApiError('Invalid or expired authentication token.', 401);
+      return { user };
+    }
+    return requestJson<{ user: AuthResponse['user'] }>('/api/auth/me');
+  },
+
   async getMatches(): Promise<MatchSummary[]> {
     const mode = await detectDataMode();
     if (mode === 'mock') {

@@ -42,6 +42,7 @@ export interface ServerConfig {
   adminEmail: string;
   adminPassword: string;
   instanceId: string;
+  serveStatic: boolean;
   geminiApiKey: string;
   geminiModel: string;
   groqApiKey: string;
@@ -78,6 +79,7 @@ export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     adminEmail: (process.env.ADMIN_EMAIL || 'admin@krikbuzz.local').toLowerCase(),
     adminPassword: process.env.ADMIN_PASSWORD || 'admin123',
     instanceId: process.env.INSTANCE_ID || `hub-${crypto.randomBytes(4).toString('hex')}`,
+    serveStatic: (process.env.SERVE_STATIC || 'true').toLowerCase() !== 'false',
     geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
     geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
     groqApiKey: (process.env.GROQ_API_KEY || '').trim(),

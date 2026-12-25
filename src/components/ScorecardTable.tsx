@@ -126,7 +126,7 @@ function InningsBlock({ innings }: { innings: InningsState }) {
 }
 
 export function ScorecardTable({ state }: ScorecardTableProps) {
-  const [selectedInnings, setSelectedInnings] = useState<1 | 2>(state.innings2 ? 2 : 1);
+  const [selectedInnings, setSelectedInnings] = useState<1 | 2 | null>(null);
 
   if (!state.innings1 && !state.innings2) {
     return (
@@ -137,8 +137,19 @@ export function ScorecardTable({ state }: ScorecardTableProps) {
     );
   }
 
+  const effectiveInnings: 1 | 2 =
+    selectedInnings === 1 && state.innings1
+      ? 1
+      : selectedInnings === 2 && state.innings2
+        ? 2
+        : state.innings2
+          ? 2
+          : 1;
+
   const showing =
-    selectedInnings === 2 && state.innings2 ? state.innings2 : state.innings1 || state.innings2!;
+    effectiveInnings === 2 && state.innings2
+      ? state.innings2
+      : state.innings1 || state.innings2!;
 
   return (
     <div className="space-y-4">

@@ -1,5 +1,14 @@
-const CACHE_NAME = 'krikbuzz-live-shell-v1';
-const APP_SHELL = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'krikbuzz-live-shell-v2';
+const APP_SHELL = [
+  '/',
+  '/index.html',
+  '/favicon.svg',
+  '/favicon-32x32.png',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/manifest.webmanifest',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

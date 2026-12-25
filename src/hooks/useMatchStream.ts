@@ -47,6 +47,11 @@ export function useMatchStream(
   const dataModeRef = useRef<'api' | 'mock'>('mock');
   const userIdRef = useRef<string | undefined>(userId);
   const summariesRef = useRef<InningsSummary[]>(cached?.summaries || []);
+  const lastBallsRef = useRef<BallEvent[]>(cached?.balls || []);
+
+  useEffect(() => {
+    lastBallsRef.current = balls;
+  }, [balls]);
 
   useEffect(() => {
     wicketAlertsRef.current = wicketAlertsEnabled;
@@ -226,13 +231,17 @@ export function useMatchStream(
               if (msg.type === 'ball') {
                 applyIncomingBalls([msg], { isLive: true });
               } else if (msg.type === 'commentary') {
-                setBalls((prev) =>
-                  prev.map((b) =>
+                setBalls((prev) => {
+                  const updated = prev.map((b) =>
                     b.seq === msg.seq
-                      ? { ...b, commentary: msg.commentary, commentaryStatus: 'ready' }
+                      ? { ...b, commentary: msg.commentary, commentaryStatus: 'ready' as const }
                       : b,
-                  ),
-                );
+                  );
+                  if (matchRef.current) {
+                    persistSnapshot(matchRef.current, updated, summariesRef.current);
+                  }
+                  return updated;
+                });
               } else if (msg.type === 'chat') {
                 const incomingChat = 'message' in msg ? msg.message : msg;
                 setChatMessages((prev) =>
@@ -243,11 +252,14 @@ export function useMatchStream(
               } else if (msg.type === 'leaderboard') {
                 setLeaderboard(msg.leaderboard);
               } else if (msg.type === 'innings_summary') {
-                setSummaries((prev) =>
-                  prev.some((s) => s.innings === msg.summary.innings)
-                    ? prev
-                    : [...prev, msg.summary],
-                );
+                setSummaries((prev) => {
+                  if (prev.some((s) => s.innings === msg.summary.innings)) return prev;
+                  const next = [...prev, msg.summary];
+                  if (matchRef.current) {
+                    persistSnapshot(matchRef.current, lastBallsRef.current, next);
+                  }
+                  return next;
+                });
               } else if (msg.type === 'match_reset') {
                 setBalls([]);
                 setSummaries([]);

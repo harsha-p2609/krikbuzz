@@ -17,9 +17,10 @@ Mobile-first real-time cricket match centre built with React, TypeScript, Vite, 
 ## Required API contract
 
 - `GET /api/health` -> `{ "status": "ok" }`
+- `GET /api/auth/me` (authenticated) -> `{ "user" }`
 - `POST /api/auth/signup` `{ email, password, name }` -> `{ "token", "user" }`
 - `POST /api/auth/login` `{ email, password }` -> `{ "token", "user" }`
-- `GET /api/matches`
+- `GET /api/matches` and `GET /api/matches/:id`
 - `GET /api/matches/:id/balls?since=<seq>` -> `{ "balls": [...] }`
 - `WS /ws?matchId=<id>&since=<seq>` -> JSON `{ "type": "ball", "seq": <int>, ... }`
 - `POST /api/matches/:id/predictions` `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`)
@@ -73,10 +74,11 @@ npm run build
 
 ## Pre-launch checklist
 
-- [x] Favicon added (`public/favicon.svg`)
+- [x] Favicon and PWA icons added (`public/favicon.svg`, `favicon-32x32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`)
 - [x] No "Made with AI" tag
 - [x] Privacy Policy page (`/privacy`)
 - [x] Terms and Conditions page (`/terms`)
-- [x] Full backend API, WebSocket hub, SQLite storage, simulator, and contract tests
+- [x] Full backend API, WebSocket hub (single-serialize broadcast), SQLite WAL storage (`busy_timeout`), Redis pub/sub + distributed rate limiting, simulator, and contract tests
+- [x] Multi-stage `Dockerfile`, `docker-compose.yml` (2 WS hubs + Redis + nginx), and GitHub Actions CI workflow (`.github/workflows/ci.yml`)
 - [ ] Connect a custom domain in hosting DNS and set `VITE_SITE_URL` / `VITE_SUPPORT_EMAIL`
 - [ ] Set production `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGIN`, and LLM API key in environment

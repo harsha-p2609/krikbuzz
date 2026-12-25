@@ -13,10 +13,45 @@ interface ClientEntry {
   isAlive: boolean;
 }
 
+function serializeHubEvent(event: HubEvent): string {
+  switch (event.kind) {
+    case 'ball':
+      return JSON.stringify(event.ball);
+    case 'commentary':
+      return JSON.stringify({
+        type: 'commentary',
+        seq: event.seq,
+        commentary: event.commentary,
+      });
+    case 'chat':
+      return JSON.stringify({
+        type: 'chat',
+        ...event.message,
+        message: event.message,
+      });
+    case 'leaderboard':
+      return JSON.stringify({
+        type: 'leaderboard',
+        leaderboard: event.leaderboard,
+      });
+    case 'innings_summary':
+      return JSON.stringify({
+        type: 'innings_summary',
+        summary: event.summary,
+      });
+    case 'match_reset':
+      return JSON.stringify({
+        type: 'match_reset',
+        matchId: event.matchId,
+      });
+  }
+}
+
 /**
  * WebSocket hub mounted at `/ws?matchId=<id>&since=<seq>`.
  * Guarantees every missed ball after `since` is replayed strictly in order
  * BEFORE any buffered or live delivery frame is transmitted.
+ * Pre-serializes each broadcast payload once per event rather than per socket.
  */
 export class MatchWebSocketHub {
   private readonly wss: WebSocketServer;
@@ -68,7 +103,7 @@ export class MatchWebSocketHub {
       // Step 1: Replay persisted missed balls strictly in ascending seq order.
       const missedBalls = this.db.getBallsSince(matchId, sinceSeq);
       for (const ball of missedBalls) {
-        this.sendJson(ws, ball);
+        this.sendRaw(ws, JSON.stringify(ball));
         if (ball.seq > entry.highestBallSeqSent) {
           entry.highestBallSeqSent = ball.seq;
         }
@@ -78,22 +113,25 @@ export class MatchWebSocketHub {
       const buffered = entry.liveBuffer;
       entry.liveBuffer = [];
       for (const event of buffered) {
-        this.deliverEvent(entry, event);
+        this.deliverEvent(entry, event, serializeHubEvent(event));
       }
 
       entry.replaying = false;
-      this.sendJson(ws, { type: 'replay_complete', count: missedBalls.length });
+      this.sendRaw(ws, JSON.stringify({ type: 'replay_complete', count: missedBalls.length }));
     });
 
     this.unsubscribeBus = bus.subscribe((event) => {
       const clients = this.clientsByMatch.get(event.matchId);
       if (!clients || clients.size === 0) return;
 
+      // Serialize once for all connected clients watching this match.
+      const payload = serializeHubEvent(event);
+
       for (const entry of clients) {
         if (entry.replaying) {
           entry.liveBuffer.push(event);
         } else {
-          this.deliverEvent(entry, event);
+          this.deliverEvent(entry, event, payload);
         }
       }
     });
@@ -121,59 +159,28 @@ export class MatchWebSocketHub {
     return total;
   }
 
-  private deliverEvent(entry: ClientEntry, event: HubEvent): void {
+  private deliverEvent(entry: ClientEntry, event: HubEvent, serializedPayload: string): void {
     if (entry.ws.readyState !== WebSocket.OPEN) return;
 
     if (event.kind === 'ball') {
       if (event.ball.seq <= entry.highestBallSeqSent) return;
       entry.highestBallSeqSent = event.ball.seq;
-      this.sendJson(entry.ws, event.ball);
-      return;
-    }
-
-    if (event.kind === 'commentary') {
-      this.sendJson(entry.ws, {
-        type: 'commentary',
-        seq: event.seq,
-        commentary: event.commentary,
-      });
-      return;
-    }
-
-    if (event.kind === 'chat') {
-      this.sendJson(entry.ws, {
-        type: 'chat',
-        ...event.message,
-        message: event.message,
-      });
-      return;
-    }
-
-    if (event.kind === 'leaderboard') {
-      this.sendJson(entry.ws, {
-        type: 'leaderboard',
-        leaderboard: event.leaderboard,
-      });
-      return;
-    }
-
-    if (event.kind === 'innings_summary') {
-      this.sendJson(entry.ws, {
-        type: 'innings_summary',
-        summary: event.summary,
-      });
+      this.sendRaw(entry.ws, serializedPayload);
       return;
     }
 
     if (event.kind === 'match_reset') {
       entry.highestBallSeqSent = 0;
-      this.sendJson(entry.ws, { type: 'match_reset', matchId: event.matchId });
+      this.sendRaw(entry.ws, serializedPayload);
+      return;
     }
+
+    this.sendRaw(entry.ws, serializedPayload);
   }
 
-  private sendJson(ws: WebSocket, payload: unknown): void {
+  private sendRaw(ws: WebSocket, payload: string): void {
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
+      ws.send(payload);
     }
   }
 

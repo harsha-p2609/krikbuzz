@@ -5,37 +5,37 @@ services:
       - "6379:6379"
 
   api-1:
-    image: node:22-alpine
-    working_dir: /app
+    build: .
     volumes:
-      - .:/app
       - shared-data:/app/data
     environment:
+      NODE_ENV: production
       PORT: 8080
       INSTANCE_ID: hub-1
+      JWT_SECRET: ${JWT_SECRET:-replace-with-strong-random-secret-before-launch}
       REDIS_URL: redis://redis:6379
       ENABLE_SIMULATOR: "true"
       BALL_INTERVAL_MS: "2800"
       DB_PATH: /app/data/krikbuzz.db
       CORS_ORIGIN: "*"
-    command: sh -c "npm run build:server && node dist-server/index.js"
+      SERVE_STATIC: "true"
     depends_on:
       - redis
 
   api-2:
-    image: node:22-alpine
-    working_dir: /app
+    build: .
     volumes:
-      - .:/app
       - shared-data:/app/data
     environment:
+      NODE_ENV: production
       PORT: 8080
       INSTANCE_ID: hub-2
+      JWT_SECRET: ${JWT_SECRET:-replace-with-strong-random-secret-before-launch}
       REDIS_URL: redis://redis:6379
       ENABLE_SIMULATOR: "false"
       DB_PATH: /app/data/krikbuzz.db
       CORS_ORIGIN: "*"
-    command: sh -c "npm run build:server && node dist-server/index.js"
+      SERVE_STATIC: "true"
     depends_on:
       - redis
 

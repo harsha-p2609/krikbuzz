@@ -32,17 +32,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    detectDataMode().then((mode) => {
+    detectDataMode().then(async (mode) => {
       if (!active) return;
       setDataMode(mode);
 
-      // In local simulation mode, clear stale mock tokens from previous page loads
-      // since the in-memory demo store resets on full reload.
-      if (mode === 'mock') {
-        const currentToken = storage.getToken();
-        if (currentToken && currentToken.startsWith('mock.')) {
-          const valid = localDemoEngine.resolveUser(currentToken);
-          if (!valid) {
+      const currentToken = storage.getToken();
+      if (currentToken) {
+        if (mode === 'mock') {
+          if (currentToken.startsWith('mock.')) {
+            const valid = localDemoEngine.resolveUser(currentToken);
+            if (!valid) {
+              storage.setToken(null);
+              storage.setUser(null);
+              setToken(null);
+              setUser(null);
+            }
+          }
+        } else {
+          try {
+            const res = await api.me();
+            if (!active) return;
+            storage.setUser(res.user);
+            setUser(res.user);
+          } catch {
+            if (!active) return;
             storage.setToken(null);
             storage.setUser(null);
             setToken(null);
@@ -50,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       }
-      setModeReady(true);
+      if (active) setModeReady(true);
     });
     return () => {
       active = false;

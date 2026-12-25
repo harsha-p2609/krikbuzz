@@ -9,6 +9,12 @@ import { createApp } from './app.js';
 
 async function main() {
   const config = readConfig();
+  if (
+    process.env.NODE_ENV === 'production' &&
+    config.jwtSecret === 'dev-only-change-me-krikbuzz-secret'
+  ) {
+    throw new Error('JWT_SECRET must be set to a strong unique value in production.');
+  }
   const db = new KrikbuzzDatabase(config.dbPath);
   db.seedAdmin(config.adminName, config.adminEmail, config.adminPassword);
   db.ensureDemoMatch(config.demoOversLimit);
