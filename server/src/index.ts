@@ -17,6 +17,9 @@ async function main() {
   }
   const db = new KrikbuzzDatabase(config.dbPath);
   db.seedAdmin(config.adminName, config.adminEmail, config.adminPassword);
+  if (config.seedDemoFan) {
+    db.seedDemoFan(config.demoFanName, config.demoFanEmail, config.demoFanPassword);
+  }
   db.ensureDemoMatch(config.demoOversLimit);
 
   const bus = new PubSubBus(config.redisUrl);

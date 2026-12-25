@@ -41,6 +41,10 @@ export interface ServerConfig {
   adminName: string;
   adminEmail: string;
   adminPassword: string;
+  demoFanName: string;
+  demoFanEmail: string;
+  demoFanPassword: string;
+  seedDemoFan: boolean;
   instanceId: string;
   serveStatic: boolean;
   geminiApiKey: string;
@@ -78,6 +82,10 @@ export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     adminName: process.env.ADMIN_NAME || 'Match Admin',
     adminEmail: (process.env.ADMIN_EMAIL || 'admin@krikbuzz.local').toLowerCase(),
     adminPassword: process.env.ADMIN_PASSWORD || 'admin123',
+    demoFanName: process.env.DEMO_FAN_NAME || 'Demo Fan',
+    demoFanEmail: (process.env.DEMO_FAN_EMAIL || 'fan@krikbuzz.local').toLowerCase(),
+    demoFanPassword: process.env.DEMO_FAN_PASSWORD || 'fan123',
+    seedDemoFan: (process.env.SEED_DEMO_FAN || 'true').toLowerCase() !== 'false',
     instanceId: process.env.INSTANCE_ID || `hub-${crypto.randomBytes(4).toString('hex')}`,
     serveStatic: (process.env.SERVE_STATIC || 'true').toLowerCase() !== 'false',
     geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),

@@ -2,6 +2,25 @@
 
 Mobile-first real-time cricket match centre built with React, TypeScript, Vite, Tailwind CSS, Express, WebSockets (`ws`), SQLite (`node:sqlite`), and optional Redis pub/sub scaling.
 
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence flow, ER data model, AI grounding pipeline, and scaling trade-offs.
+
+## Feature status
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| **M1** Auth and roles (`fan`, `admin`) | Implemented | `scrypt` hashing, HS256 JWT Bearer auth, `GET /api/auth/me`, server-enforced roles |
+| **M2** Live feed & accurate scorecard | Implemented | SQLite WAL persistence, `seq` ordering, legal-ball overs, run rate, extras, FOW |
+| **M3** Realtime WS fan-out & replay | Implemented | Tested with 50 concurrent WS clients (< 1s) and ordered missed-ball replay |
+| **M4** Predictions & leaderboard | Implemented | Over locking, DB `UNIQUE` constraint, 10/3/0 scoring, realtime leaderboard updates |
+| **M5** Fan chat, rate limit & moderation | Implemented | Realtime broadcast, 5 msgs / 10s (HTTP 429), moderation block (HTTP 422) |
+| **M6** AI commentary & Ask the Match | Implemented (env key for LLM) | Async non-blocking commentary and grounded Q&A with `isGroundedText` guard; runs deterministic fallback when no LLM API key is set |
+| **M7** Responsive mobile UI & a11y | Implemented | Mobile tabs, desktop 2-column desk, loading/empty/error states, ARIA & focus basics |
+| **G1** 2-instance Redis pub/sub | Implemented | `PubSubBus` + Redis sorted-set rate limiting + `docker-compose.yml` + `deploy/nginx.conf` |
+| **G2** 3-highlight innings summary | Implemented | Generated and stored on innings completion, verified by contract tests |
+| **Bonus:** Wicket notifications | Implemented (in-tab) | Browser `Notification` API with opt-in toggle (not background VAPID Web Push when tab is closed) |
+| **Bonus:** Offline PWA scorecard | Implemented | `manifest.webmanifest`, SVG/PNG icons, `sw.js` (production build), `localStorage` cache |
+| **Bonus:** Voice "Ask the Match" | Implemented | Web Speech API mic toggle with unsupported-browser fallback |
+
 ## Features
 
 - **Live scoreboard and feed**: runs, wickets, overs (legal balls only), extras, current and required run rates, batter/bowler figures, fall of wickets, and sequenced ball-by-ball commentary.
@@ -75,9 +94,16 @@ npm run dev:server
 npm run dev
 ```
 
-Default seeded admin account for local testing (override via `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env` before deploying):
-- Email: `admin@krikbuzz.local`
-- Password: `admin123`
+## Test logins
+
+Seeded automatically on startup for local testing (override via `.env` before deploying publicly):
+
+| Role | Email | Password | Capabilities |
+| --- | --- | --- | --- |
+| `admin` | `admin@krikbuzz.local` | `admin123` | Predictions, fan chat, Ask the Match, and `POST /api/matches/:id/simulate` |
+| `fan` | `fan@krikbuzz.local` | `fan123` | Predictions, fan chat, Ask the Match (gets HTTP 403 on `/simulate`) |
+
+You can also create new `fan` accounts at `/signup`. Set `SEED_DEMO_FAN=false` in production if you do not want the demo fan account seeded.
 
 ## Run in Docker
 
@@ -122,6 +148,7 @@ Copy `.env.example` to `.env` to configure local or production settings:
 | `ENABLE_SIMULATOR` | `true` | Toggle the background `demo` simulator per instance |
 | `DEMO_OVERS_LIMIT` | `5` | Overs per innings in the looping `demo` match |
 | `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | seeded dev values | Initial admin account seeded on startup |
+| `SEED_DEMO_FAN` / `DEMO_FAN_EMAIL` / `DEMO_FAN_PASSWORD` | `true` / `fan@krikbuzz.local` / `fan123` | Optional seeded test fan account |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | empty | Optional LLM keys for commentary, moderation, Q&A, and summaries |
 
 ## Tests, CI, and build
@@ -145,13 +172,32 @@ Test coverage highlights:
 2. **How AI is prevented from inventing stats**: Commentary, Q&A, and innings summaries receive only a structured JSON snapshot computed directly from persisted deliveries. `isGroundedText` checks every numeric token in an LLM reply against allowed snapshot values. Any ungrounded reply or provider failure falls back to the deterministic engine, and out-of-scope questions are refused explicitly. Ball commentary runs asynchronously after the live ball is published so it never blocks delivery.
 3. **What breaks first at 100,000 fans**: Single-node WebSocket fan-out CPU/RAM, SQLite single-writer contention, and OS file descriptors. Single-serialize broadcasting (`serializeHubEvent` once per match event) and Redis-backed pub/sub + rate limiting are already implemented. At 100k scale, move durable writes to Postgres with read replicas, run stateless horizontal WS nodes behind Redis/NATS/Kafka, and put `/api/matches/:id/balls` catch-up reads behind an edge CDN cache.
 
+## AI usage log
+
+This project uses AI in two places:
+
+### 1. Development assistance
+- **Tool:** Antigravity (Google DeepMind coding assistant).
+- **Used for:** Scaffolding the React/TypeScript frontend, Express/WebSocket/SQLite backend, pure-Node PNG icon generator, `Dockerfile`, GitHub Actions CI workflow, unit/contract tests, and `ARCHITECTURE.md` / `README.md` documentation.
+- **Verification:** All generated code was checked with `npm run typecheck`, `npm test` (21/21 passing including 50-client WebSocket fan-out under 1s), `npm run build` (both `dist/` and `dist-server/`), secret scans across git history, and manual source audits.
+
+### 2. Runtime AI integrations (`server/src/ai.ts`)
+- **Providers supported:** Gemini (`GEMINI_API_KEY`), Groq (`GROQ_API_KEY`), and OpenRouter (`OPENROUTER_API_KEY`).
+- **Ball commentary (M6a):** Called asynchronously after each live delivery is persisted and broadcast. Only the JSON ball fields are passed. Outputs are checked by `isGroundedText` before saving; timeouts or ungrounded numbers fall back to the deterministic fact-only template.
+- **Chat moderation (M5):** Runs a fast deterministic abuse filter first, then optional LLM classification (`ALLOW` / `BLOCK: <reason>`). Blocked messages return HTTP 422 and are never stored or broadcast.
+- **Ask the Match (M6b):** Builds a structured JSON snapshot directly from stored deliveries. Prompts prohibit outside facts and instruct `REFUSE:` for unanswerable questions. Every number in an LLM reply is validated against snapshot values; failures fall back to deterministic query logic.
+- **Innings summaries (G2):** Generates 3 factual highlights when an innings completes, optionally polished by the configured LLM with `isGroundedText` validation and deterministic fallback.
+
 ## Pre-launch checklist
 
 - [x] Favicon and PWA icons added (`public/favicon.svg`, `favicon-32x32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`)
 - [x] No "Made with AI" tag
 - [x] Privacy Policy page (`/privacy`)
 - [x] Terms and Conditions page (`/terms`)
+- [x] `ARCHITECTURE.md` with system diagram, replay sequence, ER data model, and trade-offs
+- [x] `README.md` with setup, `.env.example`, test logins, feature status, and AI usage log
 - [x] Full backend API, WebSocket hub (single-serialize broadcast), SQLite WAL storage (`busy_timeout`), Redis pub/sub + distributed rate limiting, simulator, and contract tests
 - [x] Multi-stage `Dockerfile`, `docker-compose.yml` (2 WS hubs + Redis + nginx), and GitHub Actions CI workflow (`.github/workflows/ci.yml`)
-- [ ] Connect a custom domain in hosting DNS and set `VITE_SITE_URL` / `VITE_SUPPORT_EMAIL`
-- [ ] Set production `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGIN`, and LLM API key in environment
+- [ ] Verify repository visibility is set to **Public** on GitHub
+- [ ] Deploy publicly, test live link in an incognito window, and connect a custom domain (`VITE_SITE_URL` / `VITE_SUPPORT_EMAIL`)
+- [ ] Set production `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGIN`, `SEED_DEMO_FAN=false`, and an LLM API key in the host environment

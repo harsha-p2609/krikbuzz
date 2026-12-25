@@ -161,6 +161,19 @@ export class KrikbuzzDatabase {
     });
   }
 
+  seedDemoFan(name: string, email: string, password: string): void {
+    const cleanEmail = email.trim().toLowerCase();
+    const existing = this.findUserByEmail(cleanEmail);
+    if (existing) return;
+    this.createUser({
+      id: 'user-fan-seed',
+      name: name.trim() || 'Demo Fan',
+      email: cleanEmail,
+      password,
+      role: 'fan',
+    });
+  }
+
   createUser(input: {
     id?: string;
     name: string;
