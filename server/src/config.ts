@@ -99,7 +99,7 @@ export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
     geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
     groqApiKey: (process.env.GROQ_API_KEY || '').trim(),
-    groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
+    groqModel: process.env.GROQ_MODEL || 'qwen/qwen3.8-27b',
     openRouterApiKey: (process.env.OPENROUTER_API_KEY || '').trim(),
     openRouterModel: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
     cricketApiKey: (

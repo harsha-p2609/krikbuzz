@@ -192,7 +192,7 @@ Copy `.env.example` to `.env` to configure local or production settings:
 | `DEMO_OVERS_LIMIT` | `5` | Overs per innings in the looping `demo` match |
 | `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | seeded dev values | Initial admin account seeded on startup |
 | `SEED_DEMO_FAN` / `DEMO_FAN_EMAIL` / `DEMO_FAN_PASSWORD` | `true` / `fan@krikbuzz.local` / `fan123` | Optional seeded test fan account |
-| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | empty | Optional LLM keys for commentary, moderation, Q&A, and summaries |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | empty | Optional LLM keys for commentary, moderation, Q&A, and summaries (`GROQ_MODEL` defaults to `qwen/qwen3.8-27b`, verified live) |
 | `CRICKET_API_KEY` | empty | Optional CricketData.org / CricAPI key (backend-only) for real-time fixtures; never commit `.env` |
 | `CRICKET_API_BASE_URL` | `https://api.cricapi.com/v1` | Base URL for the real-time cricket data provider |
 | `REAL_MATCH_CACHE_SECONDS` | `60` | Server-side cache TTL (seconds) for `/api/real-matches` list responses |
