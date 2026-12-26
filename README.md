@@ -222,5 +222,29 @@ Test coverage highlights:
 ## Walkthrough notes
 
 1. **How a reconnecting fan gets missed balls**: The client tracks `lastSeq` and connects to `/ws?matchId=<id>&since=<lastSeq>`. The hub sets `replaying = true`, buffers any live events arriving during replay, streams every persisted ball with `seq > lastSeq` in ascending order, flushes buffered balls strictly greater than the highest sent `seq`, and sends `replay_complete`.
-2. **How AI is prevented from inventing stats**: Commentary, Q&A, and innings summaries receive only a structured JSON snapshot computed directly from persisted deliveries. `isGroundedText` checks every numeric token in an LLM reply against allowed snapshot values. Any ungrounded reply or provider failure falls back to the deterministic engine, and out-of-scope questions are refused explicitly. Ball commentary runs asynchronously after the live ball is published so it never blocks delivery.
+2. **How AI is prevented from inventing stats**: Commentary, Q&A, and innings summaries receive only a structured JSON snapshot computed directly from persisted deliveries. `isGroundedText` checks every numeric token in an LLM reply against allowed snapshot values. Any ungrounded reply or provider failure falls back to the deterministic engine, and out-of-scope questions are refused explicitly. Ball commentary runs asynchronously after the live ball is published so it never
+blocks delivery.
 3. **What breaks first at 100,000 fans**: Single-node WebSocket fan-out CPU/RAM, SQLite single-writer contention, and OS file descriptors. Single-serialize broadcasting (`serializeHubEvent` once per match event) and Redis-backed pub/sub + rate limiting are already implemented. At 100k scale, move durable writes to Postgres with read replicas, run stateless horizontal WS nodes behind Redis/NATS/Kafka, and put `/api/matches/:id/balls` catch-up reads behind an edge CDN cache.
+
+
+
+
+## AI usage log
+
+This project uses AI in two places:
+
+### 1. Development assistance
+- **Tool:** Antigravity (Google DeepMind coding assistant).
+- **Used for:** Scaffolding the React/TypeScript frontend (including the dark broadcast UI, `OverRunsChart`, and lazy-loaded Three.js / React Three Fiber 3D stadium login scene with procedural textures and articulated player rigs), Express/WebSocket/SQLite backend, pure-Node PNG icon generator, `Dockerfile`, GitHub Actions CI workflow, unit/contract tests, and `ARCHITECTURE.md` / `README.md` documentation.
+- **Verification:** All generated code was checked with `npm run typecheck`, `npm test` (39/39 standard tests across 7 files, plus 4/4 `mongoDb.test.ts` integration tests verified against MongoDB 8.3), a live 50-client WebSocket audit against MongoDB Atlas (50/50 ordered replay, 50/50 live delivery in 240 ms max), `npm run build` (both `dist/` with code-split Three.js chunk and `dist-server/`), secret scans across git history, and manual source audits.
+
+### 2. Runtime AI integrations (`server/src/ai.ts`)
+- **Providers supported:** Gemini (`GEMINI_API_KEY`), Groq (`GROQ_API_KEY`), and OpenRouter (`OPENROUTER_API_KEY`).
+- **Ball commentary (M6a):** Called asynchronously after each live delivery is persisted and broadcast. Only the JSON ball fields are passed. Outputs are checked by `isGroundedText` before saving; timeouts or ungrounded numbers fall back to the deterministic fact-only template.
+- **Chat moderation (M5):** Runs a fast deterministic abuse filter first, then optional LLM classification (`ALLOW` / `BLOCK: <reason>`). Blocked messages return HTTP 422 and are never stored or broadcast.
+- **Ask the Match (M6b):** Builds a structured JSON snapshot directly from stored deliveries. Prompts prohibit outside facts and instruct `REFUSE:` for unanswerable questions. Every number in an LLM reply is validated against snapshot values; failures fall back to deterministic query logic.
+- **Innings summaries (G2):** Generates 3 factual highlights when an innings completes, optionally polished by the configured LLM with `isGroundedText` validation and deterministic fallback.
+
+
+
+
