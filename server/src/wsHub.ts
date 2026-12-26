@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { KrikbuzzDatabase } from './db.js';
+import type { IKrikbuzzDatabase } from './dbTypes.js';
 import type { PubSubBus } from './pubsub.js';
 import type { HubEvent } from './types.js';
 
@@ -73,7 +73,7 @@ export class MatchWebSocketHub {
 
   constructor(
     httpServer: HttpServer,
-    private readonly db: KrikbuzzDatabase,
+    private readonly db: IKrikbuzzDatabase,
     bus: PubSubBus,
   ) {
     this.wss = new WebSocketServer({ server: httpServer, path: '/ws' });
@@ -113,24 +113,7 @@ export class MatchWebSocketHub {
       });
 
       // Step 1: Replay persisted missed balls strictly in ascending seq order.
-      const missedBalls = this.db.getBallsSince(matchId, sinceSeq);
-      for (const ball of missedBalls) {
-        this.sendRaw(ws, JSON.stringify(ball));
-        if (ball.seq > entry.highestBallSeqSent) {
-          entry.highestBallSeqSent = ball.seq;
-        }
-      }
-
-      // Step 2: Flush any live events buffered during replay, deduplicating by seq.
-      const buffered = entry.liveBuffer;
-      entry.liveBuffer = [];
-      for (const event of buffered) {
-        this.deliverEvent(entry, event, serializeHubEvent(event));
-      }
-
-      entry.replaying = false;
-      this.sendRaw(ws, JSON.stringify({ type: 'replay_complete', count: missedBalls.length }));
-      this.broadcastPresence(matchId);
+      void this.handleReplay(entry, ws, matchId, sinceSeq);
     });
 
     this.unsubscribeBus = bus.subscribe((event) => {
@@ -163,6 +146,42 @@ export class MatchWebSocketHub {
       }
     }, 30_000);
     this.heartbeatTimer.unref?.();
+  }
+
+  private async handleReplay(
+    entry: ClientEntry,
+    ws: WebSocket,
+    matchId: string,
+    sinceSeq: number,
+  ): Promise<void> {
+    try {
+      const missedBalls = await this.db.getBallsSince(matchId, sinceSeq);
+      if (ws.readyState !== WebSocket.OPEN) return;
+
+      for (const ball of missedBalls) {
+        this.sendRaw(ws, JSON.stringify(ball));
+        if (ball.seq > entry.highestBallSeqSent) {
+          entry.highestBallSeqSent = ball.seq;
+        }
+      }
+
+      // Flush any live events buffered during replay, deduplicating by seq.
+      const buffered = entry.liveBuffer;
+      entry.liveBuffer = [];
+      for (const event of buffered) {
+        this.deliverEvent(entry, event, serializeHubEvent(event));
+      }
+
+      entry.replaying = false;
+      this.sendRaw(ws, JSON.stringify({ type: 'replay_complete', count: missedBalls.length }));
+      this.broadcastPresence(matchId);
+    } catch (err) {
+      console.error('[ws replay error]', err);
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close(1011, 'Failed to replay match history');
+      }
+      this.removeClient(entry);
+    }
   }
 
   getConnectedClientCount(matchId?: string): number {

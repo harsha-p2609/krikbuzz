@@ -306,6 +306,9 @@ export function useMatchStream(
                 }
               } else if (msg.type === 'leaderboard') {
                 setLeaderboard(msg.leaderboard);
+                if (userIdRef.current) {
+                  api.getMyPredictions(matchId).then(setMyPredictions).catch(() => {});
+                }
               } else if (msg.type === 'innings_summary') {
                 setSummaries((prev) => {
                   if (prev.some((s) => s.innings === msg.summary.innings)) return prev;

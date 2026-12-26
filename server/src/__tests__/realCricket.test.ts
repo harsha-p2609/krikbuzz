@@ -212,11 +212,12 @@ describe('Real match API route isolation', () => {
       jwtSecret: 'test-iso-secret',
     });
     db = new KrikbuzzDatabase(':memory:');
-    db.ensureDemoMatch(5);
+    await db.ensureDemoMatch(5);
     bus = new PubSubBus('');
     await bus.connect();
     const ai = new AiService(config);
     const simulator = new MatchSimulator(db, bus, ai, 2500);
+    await simulator.init();
     const app = createApp({ config, db, bus, ai, simulator });
     server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -228,7 +229,7 @@ describe('Real match API route isolation', () => {
   afterAll(async () => {
     await bus.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    db.close();
+    await db.close();
   });
 
   it('rejects demo id under /api/real-matches and preserves /api/matches', async () => {

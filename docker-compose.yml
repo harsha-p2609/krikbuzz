@@ -1,4 +1,16 @@
 services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   redis:
     image: redis:7-alpine
     ports:
@@ -11,38 +23,40 @@ services:
 
   api-1:
     build: .
-    volumes:
-      - shared-data:/app/data
     environment:
       NODE_ENV: production
       PORT: 8080
       INSTANCE_ID: hub-1
       JWT_SECRET: ${JWT_SECRET:-replace-with-strong-random-secret-before-launch}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017}
+      MONGODB_DB_NAME: ${MONGODB_DB_NAME:-krikbuzz_live}
       REDIS_URL: redis://redis:6379
       ENABLE_SIMULATOR: "true"
       BALL_INTERVAL_MS: "2800"
-      DB_PATH: /app/data/krikbuzz.db
       CORS_ORIGIN: "*"
       SERVE_STATIC: "true"
     depends_on:
+      mongo:
+        condition: service_healthy
       redis:
         condition: service_healthy
 
   api-2:
     build: .
-    volumes:
-      - shared-data:/app/data
     environment:
       NODE_ENV: production
       PORT: 8080
       INSTANCE_ID: hub-2
       JWT_SECRET: ${JWT_SECRET:-replace-with-strong-random-secret-before-launch}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017}
+      MONGODB_DB_NAME: ${MONGODB_DB_NAME:-krikbuzz_live}
       REDIS_URL: redis://redis:6379
       ENABLE_SIMULATOR: "false"
-      DB_PATH: /app/data/krikbuzz.db
       CORS_ORIGIN: "*"
       SERVE_STATIC: "true"
     depends_on:
+      mongo:
+        condition: service_healthy
       redis:
         condition: service_healthy
 
@@ -57,4 +71,4 @@ services:
       - api-2
 
 volumes:
-  shared-data:
+  mongo-data:

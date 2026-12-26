@@ -21,12 +21,14 @@ import type {
 } from './types.js';
 import { hashPassword } from './auth.js';
 import { scorePrediction } from './cricketMath.js';
+import { DuplicateEntryError, isDuplicateEntryError, type IKrikbuzzDatabase } from './dbTypes.js';
 
 interface SqlRow {
   [key: string]: unknown;
 }
 
-export class KrikbuzzDatabase {
+export class KrikbuzzDatabase implements IKrikbuzzDatabase {
+  readonly driver = 'sqlite' as const;
   readonly db: DatabaseSync;
 
   constructor(dbPath: string) {
@@ -166,17 +168,17 @@ export class KrikbuzzDatabase {
     }
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.db.close();
   }
 
   // ---------------- Users ----------------
 
-  seedAdmin(name: string, email: string, password: string): void {
+  async seedAdmin(name: string, email: string, password: string): Promise<void> {
     const cleanEmail = email.trim().toLowerCase();
-    const existing = this.findUserByEmail(cleanEmail);
+    const existing = await this.findUserByEmail(cleanEmail);
     if (existing) return;
-    this.createUser({
+    await this.createUser({
       id: 'user-admin-seed',
       name: name.trim() || 'Match Admin',
       email: cleanEmail,
@@ -185,11 +187,11 @@ export class KrikbuzzDatabase {
     });
   }
 
-  seedDemoFan(name: string, email: string, password: string): void {
+  async seedDemoFan(name: string, email: string, password: string): Promise<void> {
     const cleanEmail = email.trim().toLowerCase();
-    const existing = this.findUserByEmail(cleanEmail);
+    const existing = await this.findUserByEmail(cleanEmail);
     if (existing) return;
-    this.createUser({
+    await this.createUser({
       id: 'user-fan-seed',
       name: name.trim() || 'Demo Fan',
       email: cleanEmail,
@@ -198,30 +200,37 @@ export class KrikbuzzDatabase {
     });
   }
 
-  createUser(input: {
+  async createUser(input: {
     id?: string;
     name: string;
     email: string;
     password: string;
     role: UserRole;
-  }): PublicUser {
+  }): Promise<PublicUser> {
     const id = input.id || `user-${crypto.randomUUID()}`;
     const cleanEmail = input.email.trim().toLowerCase();
     const cleanName = input.name.trim();
     const createdAt = new Date().toISOString();
     const passwordHash = hashPassword(input.password);
 
-    this.db
-      .prepare(
-        `INSERT INTO users (id, email, name, password_hash, role, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(id, cleanEmail, cleanName, passwordHash, input.role, createdAt);
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO users (id, email, name, password_hash, role, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, cleanEmail, cleanName, passwordHash, input.role, createdAt);
+    } catch (err) {
+      if (isDuplicateEntryError(err)) {
+        throw new DuplicateEntryError('An account with this email already exists.');
+      }
+      throw err;
+    }
 
     return { id, email: cleanEmail, name: cleanName, role: input.role, createdAt };
   }
 
-  findUserByEmail(email: string): StoredUser | null {
+  async findUserByEmail(email: string): Promise<StoredUser | null> {
     const row = this.db
       .prepare(`SELECT * FROM users WHERE email = ?`)
       .get(email.trim().toLowerCase()) as SqlRow | undefined;
@@ -236,7 +245,7 @@ export class KrikbuzzDatabase {
     };
   }
 
-  findUserById(id: string): PublicUser | null {
+  async findUserById(id: string): Promise<PublicUser | null> {
     const row = this.db
       .prepare(`SELECT id, email, name, role, created_at FROM users WHERE id = ?`)
       .get(id) as SqlRow | undefined;
@@ -252,8 +261,8 @@ export class KrikbuzzDatabase {
 
   // ---------------- Matches ----------------
 
-  ensureDemoMatch(oversLimit: number): MatchSummary {
-    const existing = this.getMatch('demo');
+  async ensureDemoMatch(oversLimit: number): Promise<MatchSummary> {
+    const existing = await this.getMatch('demo');
     if (existing) return existing;
 
     const demo: MatchSummary = {
@@ -313,21 +322,21 @@ export class KrikbuzzDatabase {
     };
   }
 
-  getMatches(): MatchSummary[] {
+  async getMatches(): Promise<MatchSummary[]> {
     const rows = this.db
       .prepare(`SELECT * FROM matches ORDER BY is_demo DESC, started_at DESC`)
       .all() as SqlRow[];
     return rows.map((r) => this.mapMatch(r));
   }
 
-  getMatch(matchId: string): MatchSummary | null {
+  async getMatch(matchId: string): Promise<MatchSummary | null> {
     const row = this.db
       .prepare(`SELECT * FROM matches WHERE id = ?`)
       .get(matchId) as SqlRow | undefined;
     return row ? this.mapMatch(row) : null;
   }
 
-  resetDemoMatchState(matchId: string): void {
+  async resetDemoMatchState(matchId: string): Promise<void> {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare(`DELETE FROM balls WHERE match_id = ?`).run(matchId);
@@ -373,7 +382,7 @@ export class KrikbuzzDatabase {
     };
   }
 
-  insertBall(ball: Omit<BallEvent, 'seq'>): BallEvent {
+  async insertBall(ball: Omit<BallEvent, 'seq'>): Promise<BallEvent> {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const row = this.db
@@ -423,7 +432,7 @@ export class KrikbuzzDatabase {
     }
   }
 
-  updateBallCommentary(matchId: string, seq: number, commentary: string): void {
+  async updateBallCommentary(matchId: string, seq: number, commentary: string): Promise<void> {
     this.db
       .prepare(
         `UPDATE balls SET commentary = ?, commentary_status = 'ready' WHERE match_id = ? AND seq = ?`,
@@ -431,7 +440,7 @@ export class KrikbuzzDatabase {
       .run(commentary, matchId, seq);
   }
 
-  getBallsSince(matchId: string, sinceSeq: number): BallEvent[] {
+  async getBallsSince(matchId: string, sinceSeq: number): Promise<BallEvent[]> {
     const safeSince = Math.max(0, Math.floor(Number.isFinite(sinceSeq) ? sinceSeq : 0));
     const rows = this.db
       .prepare(`SELECT * FROM balls WHERE match_id = ? AND seq > ? ORDER BY seq ASC`)
@@ -439,11 +448,11 @@ export class KrikbuzzDatabase {
     return rows.map((r) => this.mapBall(r));
   }
 
-  getAllBalls(matchId: string): BallEvent[] {
+  async getAllBalls(matchId: string): Promise<BallEvent[]> {
     return this.getBallsSince(matchId, 0);
   }
 
-  hasOverStarted(matchId: string, innings: 1 | 2, over: number): boolean {
+  async hasOverStarted(matchId: string, innings: 1 | 2, over: number): Promise<boolean> {
     const row = this.db
       .prepare(
         `SELECT 1 AS found FROM balls WHERE match_id = ? AND innings = ? AND over = ? LIMIT 1`,
@@ -452,11 +461,11 @@ export class KrikbuzzDatabase {
     return Boolean(row);
   }
 
-  getOverStats(
+  async getOverStats(
     matchId: string,
     innings: 1 | 2,
     over: number,
-  ): { runs: number; legalBalls: number } {
+  ): Promise<{ runs: number; legalBalls: number }> {
     const row = this.db
       .prepare(
         `SELECT COALESCE(SUM(total_runs), 0) AS runs,
@@ -490,33 +499,42 @@ export class KrikbuzzDatabase {
     };
   }
 
-  createPrediction(input: {
+  async createPrediction(input: {
     matchId: string;
     userId: string;
     userName: string;
     innings: 1 | 2;
     over: number;
     bucket: PredictionBucket;
-  }): PredictionRecord {
+  }): Promise<PredictionRecord> {
     const id = `pred-${crypto.randomUUID()}`;
     const createdAt = new Date().toISOString();
 
-    this.db
-      .prepare(
-        `INSERT INTO predictions (
-          id, match_id, user_id, user_name, innings, over, bucket, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'locked', ?)`,
-      )
-      .run(
-        id,
-        input.matchId,
-        input.userId,
-        input.userName,
-        input.innings,
-        input.over,
-        input.bucket,
-        createdAt,
-      );
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO predictions (
+            id, match_id, user_id, user_name, innings, over, bucket, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'locked', ?)`,
+        )
+        .run(
+          id,
+          input.matchId,
+          input.userId,
+          input.userName,
+          input.innings,
+          input.over,
+          input.bucket,
+          createdAt,
+        );
+    } catch (err) {
+      if (isDuplicateEntryError(err)) {
+        throw new DuplicateEntryError(
+          `You already submitted a prediction for Innings ${input.innings}, Over ${input.over}.`,
+        );
+      }
+      throw err;
+    }
 
     return {
       id,
@@ -531,7 +549,7 @@ export class KrikbuzzDatabase {
     };
   }
 
-  getUserPredictions(matchId: string, userId: string): PredictionRecord[] {
+  async getUserPredictions(matchId: string, userId: string): Promise<PredictionRecord[]> {
     const rows = this.db
       .prepare(
         `SELECT * FROM predictions WHERE match_id = ? AND user_id = ? ORDER BY innings ASC, over ASC`,
@@ -540,8 +558,8 @@ export class KrikbuzzDatabase {
     return rows.map((r) => this.mapPrediction(r));
   }
 
-  scoreOverPredictions(matchId: string, innings: 1 | 2, over: number): number {
-    const stats = this.getOverStats(matchId, innings, over);
+  async scoreOverPredictions(matchId: string, innings: 1 | 2, over: number): Promise<number> {
+    const stats = await this.getOverStats(matchId, innings, over);
     if (stats.legalBalls < 6) return 0;
 
     const lockedRows = this.db
@@ -573,7 +591,7 @@ export class KrikbuzzDatabase {
     }
   }
 
-  getLeaderboard(matchId: string): LeaderboardEntry[] {
+  async getLeaderboard(matchId: string): Promise<LeaderboardEntry[]> {
     const rows = this.db
       .prepare(
         `SELECT user_id,
@@ -602,7 +620,9 @@ export class KrikbuzzDatabase {
 
   // ---------------- Chat ----------------
 
-  insertChatMessage(input: Omit<ChatMessage, 'id' | 'timestamp' | 'reactions'>): ChatMessage {
+  async insertChatMessage(
+    input: Omit<ChatMessage, 'id' | 'timestamp' | 'reactions'>,
+  ): Promise<ChatMessage> {
     const msg: ChatMessage = {
       ...input,
       id: `chat-${crypto.randomUUID()}`,
@@ -629,7 +649,7 @@ export class KrikbuzzDatabase {
     return msg;
   }
 
-  getMessageReactions(matchId: string, messageId: string): ChatReactionSummary[] {
+  async getMessageReactions(matchId: string, messageId: string): Promise<ChatReactionSummary[]> {
     const rows = this.db
       .prepare(
         `SELECT emoji, user_id FROM chat_reactions
@@ -653,12 +673,12 @@ export class KrikbuzzDatabase {
     }));
   }
 
-  toggleChatReaction(
+  async toggleChatReaction(
     matchId: string,
     messageId: string,
     userId: string,
     emoji: ReactionEmoji,
-  ): ChatReactionSummary[] | null {
+  ): Promise<ChatReactionSummary[] | null> {
     const msgExists = this.db
       .prepare(`SELECT 1 AS found FROM chat_messages WHERE id = ? AND match_id = ? LIMIT 1`)
       .get(messageId, matchId) as SqlRow | undefined;
@@ -689,7 +709,7 @@ export class KrikbuzzDatabase {
     return this.getMessageReactions(matchId, messageId);
   }
 
-  getChatHistory(matchId: string, limit = 100): ChatMessage[] {
+  async getChatHistory(matchId: string, limit = 100): Promise<ChatMessage[]> {
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
     const rows = this.db
       .prepare(
@@ -756,7 +776,7 @@ export class KrikbuzzDatabase {
 
   // ---------------- Innings Summaries ----------------
 
-  saveSummary(matchId: string, summary: InningsSummary): void {
+  async saveSummary(matchId: string, summary: InningsSummary): Promise<void> {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO innings_summaries (
@@ -773,7 +793,7 @@ export class KrikbuzzDatabase {
       );
   }
 
-  getSummaries(matchId: string): InningsSummary[] {
+  async getSummaries(matchId: string): Promise<InningsSummary[]> {
     const rows = this.db
       .prepare(`SELECT * FROM innings_summaries WHERE match_id = ? ORDER BY innings ASC`)
       .all(matchId) as SqlRow[];

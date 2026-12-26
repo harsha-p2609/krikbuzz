@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Mobile-first real-time cricket match centre built with React, TypeScript, Vite, Tailwind CSS, Three.js / React Three Fiber, Express, WebSockets (`ws`), SQLite (`node:sqlite`), and optional Redis pub/sub scaling.
+Mobile-first real-time cricket match centre built with React, TypeScript, Vite, Tailwind CSS, Three.js / React Three Fiber, Express, WebSockets (`ws`), MongoDB (`mongodb` driver with zero-config SQLite fallback via `node:sqlite`), and optional Redis pub/sub scaling.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence flow, ER data model, AI grounding pipeline, and scaling trade-offs.
 
@@ -9,9 +9,9 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence fl
 | Requirement | Status | Notes |
 | --- | --- | --- |
 | **M1** Auth and roles (`fan`, `admin`) | Implemented | `scrypt` hashing, HS256 JWT Bearer auth, `GET /api/auth/me`, server-enforced roles |
-| **M2** Live feed & accurate scorecard | Implemented | SQLite WAL persistence, `seq` ordering, legal-ball overs, run rate, extras, FOW |
-| **M3** Realtime WS fan-out & replay | Implemented | Tested with 50 concurrent WS clients (< 1s) and ordered missed-ball replay |
-| **M4** Predictions & leaderboard | Implemented | Over locking, DB `UNIQUE` constraint, 10/3/0 scoring, realtime leaderboard updates |
+| **M2** Live feed & accurate scorecard | Implemented | MongoDB (Atlas/local/Docker) or SQLite fallback persistence, atomic `seq` ordering, legal-ball overs, run rate, extras, FOW |
+| **M3** Realtime WS fan-out & replay | Implemented | Tested with 50 concurrent WS clients (< 1s; **240 ms max** live on MongoDB Atlas) and ordered missed-ball replay |
+| **M4** Predictions & leaderboard | Implemented | Over locking, DB `UNIQUE` constraint, 10/3/0 scoring, realtime leaderboard and personal prediction status updates |
 | **M5** Fan chat, rate limit & moderation | Implemented | Fan Chat 2.0: realtime broadcast, ball-event cards, persistent reactions, moment replies, Crowd Pulse, 5 msgs / 10s (HTTP 429), moderation block (HTTP 422) |
 | **M6** AI commentary & Ask the Match | Implemented (env key for LLM) | Async non-blocking commentary and grounded Q&A with `isGroundedText` guard; runs deterministic fallback when no LLM API key is set |
 | **M7** Responsive mobile UI & a11y | Implemented | Mobile tabs, desktop 2-column desk, loading/empty/error states, ARIA & focus basics |
@@ -50,11 +50,14 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence fl
 ├── server/src/
 │   ├── ai.ts                  # LLM client, numeric grounding guard, moderation, summaries
 │   ├── app.ts                 # Express REST API, asyncHandler, security headers, SPA fallback
-│   ├── auth.ts                # scrypt hashing, HS256 JWT helpers, role middleware
+│   ├── auth.ts                # scrypt hashing, HS256 JWT helpers, async role middleware
 │   ├── config.ts              # Environment configuration loader
+│   ├── createDatabase.ts      # Picks MongoDB when MONGODB_URI is set, else SQLite fallback
 │   ├── cricketMath.ts         # Score, overs, run rate, and prediction scoring helpers
-│   ├── db.ts                  # SQLite (node:sqlite) WAL storage with busy_timeout
+│   ├── db.ts                  # SQLite (node:sqlite) fallback storage implementing IKrikbuzzDatabase
+│   ├── dbTypes.ts             # Shared async IKrikbuzzDatabase interface & DuplicateEntryError
 │   ├── index.ts               # Server bootstrap and graceful shutdown
+│   ├── mongoDb.ts             # MongoDB storage (Atlas/local/Docker), indexes, atomic counters
 │   ├── pubsub.ts              # Redis pub/sub bus and distributed rate limiting (G1)
 │   ├── realCricketService.ts  # CricketData.org / CricAPI client, normalizer, cache (isolated from demo)
 │   ├── simulator.ts           # Always-live demo match ball simulator
@@ -62,6 +65,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence fl
 │   ├── wsHub.ts               # WebSocket hub with replay, single-serialize fan-out, chat_reaction, presence
 │   └── __tests__/
 │       ├── contract.test.ts   # REST, WS 50-client fan-out, chat reactions/replies, AI grounding, G2
+│       ├── mongoDb.test.ts    # MongoDB integration tests (runs when TEST_MONGODB_URI is set, incl. CI)
 │       ├── realCricket.test.ts# Real-provider parsing, isolation from demo, caching, 429 handling
 │       └── scaling.test.ts    # Multi-instance X-Instance-Id, /api/status, cross-hub fan-out (G1)
 ├── src/                       # React + TypeScript frontend (dark broadcast UI, auto-connects or local demo)
@@ -97,7 +101,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence fl
 | Method & Path | Auth | Notes |
 | --- | --- | --- |
 | `GET /api/health` | Public | Returns `{ "status": "ok" }` (includes `X-Instance-Id` response header) |
-| `GET /api/status` | Public | Returns `{ instanceId, pubsubMode, connectedClients, simulatorEnabled, llmProvider }` |
+| `GET /api/status` | Public | Returns `{ instanceId, dbDriver, pubsubMode, connectedClients, simulatorEnabled, llmProvider }` |
 | `GET /api/auth/me` | Bearer | Returns `{ "user" }` for active session validation |
 | `POST /api/auth/signup` | Public | `{ email, password, name }` -> `{ token, user }` (always assigns `fan`) |
 | `POST /api/auth/login` | Public | `{ email, password }` -> `{ token, user }` |
@@ -161,7 +165,7 @@ docker run --rm -p 8080:8080 \
 JWT_SECRET="replace-with-a-long-random-secret" docker compose up --build
 ```
 
-Spins up `redis`, `api-1` (running the simulator), `api-2` (subscribed via Redis pub/sub), and `nginx` load-balancing HTTP and `/ws` on port `8080`. Both instances share chat rate limits via Redis sorted sets and open SQLite with WAL mode and `busy_timeout = 5000`.
+Spins up `mongo` (`mongo:7`), `redis`, `api-1` (running the simulator), `api-2` (subscribed via Redis pub/sub), and `nginx` load-balancing HTTP and `/ws` on port `8080`. Both instances connect to MongoDB (atomic `counters` sequence numbers and unique indexes) and share chat rate limits via Redis sorted sets. Pass `MONGODB_URI` to point Docker at MongoDB Atlas instead.
 
 ## Environment variables
 
@@ -178,7 +182,9 @@ Copy `.env.example` to `.env` to configure local or production settings:
 | `CORS_ORIGIN` | `localhost:5173,5174` | Allowed CORS origins (`*` to allow all) |
 | `JWT_SECRET` | dev fallback | HS256 signing secret (required to be changed when `NODE_ENV=production`) |
 | `JWT_EXPIRES_IN_SECONDS` | `604800` | JWT lifetime (7 days) |
-| `DB_PATH` | `./data/krikbuzz.db` | SQLite database file path |
+| `MONGODB_URI` | empty | MongoDB connection string (Atlas SRV or local `mongod`). When set, uses `MongoKrikbuzzDatabase`; when empty, falls back to SQLite |
+| `MONGODB_DB_NAME` | `krikbuzz_live` | MongoDB database name |
+| `DB_PATH` | `./data/krikbuzz.db` | Fallback SQLite database file path (used only when `MONGODB_URI` is empty) |
 | `SERVE_STATIC` | `true` | Serve built `dist/` frontend bundle with SPA fallback when present |
 | `REDIS_URL` | empty | Enables Redis pub/sub fan-out and distributed chat rate limiting (G1) |
 | `BALL_INTERVAL_MS` | `2800` | Demo simulator cadence (ms) |
@@ -197,7 +203,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs these checks on every push and 
 
 ```bash
 npm run typecheck   # Type-checks frontend and backend
-npm test            # Runs 7 test files (39 tests), including 50-client WS fan-out < 1s & 2-instance hub test
+npm test            # Runs 7 test files (39 tests), plus mongoDb.test.ts (4 tests) when TEST_MONGODB_URI is set
 npm run build       # Builds dist/ (Vite) and dist-server/ (TypeScript)
 ```
 
@@ -207,6 +213,7 @@ Test coverage highlights:
 - `src/lib/__tests__/ballAnimation.test.ts`: verifies outcome-to-animation specs (`DOT BALL`, `1 RUN`, `2 RUNS`, `3 RUNS`, `FOUR!`, `SIX!`, `WICKET!`, `WIDE BALL`, `NO BALL`).
 - `src/lib/__tests__/fanChat.test.ts`: deduplicated ball/summary/message timeline, consecutive sender grouping, initials, and transparent `Crowd Pulse` calculation.
 - `server/src/__tests__/contract.test.ts`: health and security headers, malformed JSON 400, signup/login/`/api/auth/me`, admin-only simulate (401/403/201), `/api/matches/:id`, replay ordering, 50 concurrent WebSocket clients receiving live balls under 1s, prediction lock/no-double/leaderboard scoring, dual-user simultaneous chat, `replyTo`, reaction add/toggle/400 invalid emoji, WS `chat_reaction` broadcast, chat 422 moderation and 429 rate limit, `isGroundedText` number guard, async commentary persistence, and G2 3-highlight innings summaries.
+- `server/src/__tests__/mongoDb.test.ts`: integration tests against real MongoDB (unique users, concurrent atomic ball `seq`, replay, unique predictions, scoring, leaderboard aggregation, chat replies/reactions, summaries, reset).
 - `server/src/__tests__/realCricket.test.ts`: unconfigured empty state (no fake data), competition classification and sorting, `demo` isolation (404 on `/api/real-matches/demo`), caching, and graceful HTTP 429 handling.
 - `server/src/__tests__/scaling.test.ts`: verifies `X-Instance-Id`, `GET /api/status` without altering `/api/health`, and cross-instance fan-out from `hub-1` to a client connected only to `hub-2` within 1s (G1).
 
@@ -223,7 +230,7 @@ This project uses AI in two places:
 ### 1. Development assistance
 - **Tool:** Antigravity (Google DeepMind coding assistant).
 - **Used for:** Scaffolding the React/TypeScript frontend (including the dark broadcast UI, `OverRunsChart`, and lazy-loaded Three.js / React Three Fiber 3D stadium login scene with procedural textures and articulated player rigs), Express/WebSocket/SQLite backend, pure-Node PNG icon generator, `Dockerfile`, GitHub Actions CI workflow, unit/contract tests, and `ARCHITECTURE.md` / `README.md` documentation.
-- **Verification:** All generated code was checked with `npm run typecheck`, `npm test` (39/39 passing across 7 test files, including 50-client WebSocket fan-out under 1s), `npm run build` (both `dist/` with code-split Three.js chunk and `dist-server/`), secret scans across git history, and manual source audits.
+- **Verification:** All generated code was checked with `npm run typecheck`, `npm test` (39/39 standard tests across 7 files, plus 4/4 `mongoDb.test.ts` integration tests verified against MongoDB 8.3), a live 50-client WebSocket audit against MongoDB Atlas (50/50 ordered replay, 50/50 live delivery in 240 ms max), `npm run build` (both `dist/` with code-split Three.js chunk and `dist-server/`), secret scans across git history, and manual source audits.
 
 ### 2. Runtime AI integrations (`server/src/ai.ts`)
 - **Providers supported:** Gemini (`GEMINI_API_KEY`), Groq (`GROQ_API_KEY`), and OpenRouter (`OPENROUTER_API_KEY`).
@@ -241,13 +248,14 @@ This project uses AI in two places:
 - [x] Terms and Conditions page (`/terms`)
 - [x] `ARCHITECTURE.md` with system diagram, replay sequence, ER data model, and trade-offs
 - [x] `README.md` with setup, `.env.example`, test logins, feature status, and AI usage log
-- [x] Full backend API, WebSocket hub (single-serialize broadcast), SQLite WAL storage (`busy_timeout`), Redis pub/sub + distributed rate limiting, simulator, and contract tests
+- [x] Full backend API, MongoDB storage (`MONGODB_URI` with zero-config SQLite fallback), WebSocket hub (single-serialize broadcast), Redis pub/sub + distributed rate limiting, simulator, and contract tests
+- [x] Live end-to-end audit verified against MongoDB Atlas (`dbDriver: "mongodb"`, 50-client WS fan-out in 240 ms max, 401/403/201 roles, 422/429 chat, 409 predictions, G2 summaries)
 - [x] Fan Chat 2.0 (ball-aware timeline, persistent reactions, moment replies, Crowd Pulse, real presence, friendly 422/429 handling)
 - [x] Live Ball Delivery Animation with broadcast result overlays, Replay, and Motion toggle
 - [x] Real-Time Cricket Matches integration strictly isolated from the `demo` match (no fake real matches when unconfigured)
 - [x] Per-tab `sessionStorage` auth isolation for concurrent multi-account testing
 - [x] Multi-stage `Dockerfile`, `docker-compose.yml` (2 WS hubs + Redis + nginx), and GitHub Actions CI workflow (`.github/workflows/ci.yml`)
 - [ ] Verify repository visibility is set to **Public** on GitHub
-- [ ] Keep `.env` untracked and rotate any `CRICKET_API_KEY` or LLM key pasted into chat before public submission
+- [ ] Keep `.env` untracked and rotate any `MONGODB_URI` password, `CRICKET_API_KEY`, or LLM key pasted into chat/screenshots before public submission
 - [ ] Deploy publicly, test live link in an incognito window, and connect a custom domain (`VITE_SITE_URL` / `VITE_SUPPORT_EMAIL`)
-- [ ] Set production `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGIN`, `SEED_DEMO_FAN=false`, `CRICKET_API_KEY` (optional), and an LLM API key in the host environment
+- [ ] Set production `MONGODB_URI`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGIN`, `SEED_DEMO_FAN=false`, `CRICKET_API_KEY` (optional), and an LLM API key in the host environment

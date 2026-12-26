@@ -1,4 +1,4 @@
-import type { KrikbuzzDatabase } from './db.js';
+import type { IKrikbuzzDatabase } from './dbTypes.js';
 import type { AiService } from './ai.js';
 import type { PubSubBus } from './pubsub.js';
 import type { BallEvent, ExtraType } from './types.js';
@@ -54,13 +54,19 @@ export class MatchSimulator {
   private resetCooldownTicks = 0;
   private busy = false;
 
+  private initialized = false;
+
   constructor(
-    private readonly db: KrikbuzzDatabase,
+    private readonly db: IKrikbuzzDatabase,
     private readonly bus: PubSubBus,
     private readonly ai: AiService,
     private readonly intervalMs: number,
-  ) {
-    this.syncCursorFromDatabase();
+  ) {}
+
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    await this.syncCursorFromDatabase();
+    this.initialized = true;
   }
 
   private rand(): number {
@@ -69,10 +75,10 @@ export class MatchSimulator {
   }
 
   /** Restore live striker/innings cursor cleanly from persisted balls after restart. */
-  private syncCursorFromDatabase(): void {
-    const match = this.db.getMatch(this.matchId);
+  private async syncCursorFromDatabase(): Promise<void> {
+    const match = await this.db.getMatch(this.matchId);
     if (!match) return;
-    const balls = this.db.getAllBalls(this.matchId);
+    const balls = await this.db.getAllBalls(this.matchId);
     if (balls.length === 0) return;
 
     const state = computeMatchState(match, balls);
@@ -113,21 +119,22 @@ export class MatchSimulator {
     this.busy = true;
 
     try {
-      const match = this.db.getMatch(this.matchId);
+      await this.init();
+      const match = await this.db.getMatch(this.matchId);
       if (!match) return null;
 
       if (this.resetCooldownTicks > 0) {
         this.resetCooldownTicks -= 1;
         if (this.resetCooldownTicks === 0) {
-          this.resetMatch();
+          await this.resetMatch();
           await this.bus.publish({ kind: 'match_reset', matchId: this.matchId });
         } else {
-          const all = this.db.getAllBalls(this.matchId);
+          const all = await this.db.getAllBalls(this.matchId);
           return all[all.length - 1] || null;
         }
       }
 
-      const existingBalls = this.db.getAllBalls(this.matchId);
+      const existingBalls = await this.db.getAllBalls(this.matchId);
       const stateBefore = computeMatchState(match, existingBalls);
 
       if (stateBefore.resultText) {
@@ -217,7 +224,7 @@ export class MatchSimulator {
       if (isLegal) this.legalBallsInInnings += 1;
       if (isWicket) this.wicketsInInnings += 1;
 
-      const ball = this.db.insertBall({
+      const ball = await this.db.insertBall({
         type: 'ball',
         matchId: this.matchId,
         innings: this.innings,
@@ -249,7 +256,7 @@ export class MatchSimulator {
       void this.ai
         .generateBallCommentary(ball)
         .then(async (commentary) => {
-          this.db.updateBallCommentary(this.matchId, ball.seq, commentary);
+          await this.db.updateBallCommentary(this.matchId, ball.seq, commentary);
           await this.bus.publish({
             kind: 'commentary',
             matchId: this.matchId,
@@ -281,9 +288,9 @@ export class MatchSimulator {
         this.strikerIdx = this.nonStrikerIdx;
         this.nonStrikerIdx = tmp;
 
-        const scoredCount = this.db.scoreOverPredictions(this.matchId, this.innings, over);
+        const scoredCount = await this.db.scoreOverPredictions(this.matchId, this.innings, over);
         if (scoredCount > 0) {
-          const leaderboard = this.db.getLeaderboard(this.matchId);
+          const leaderboard = await this.db.getLeaderboard(this.matchId);
           await this.bus.publish({
             kind: 'leaderboard',
             matchId: this.matchId,
@@ -293,18 +300,18 @@ export class MatchSimulator {
       }
 
       // Check innings completion and emit 3-highlight summary asynchronously (G2).
-      const updatedBalls = this.db.getAllBalls(this.matchId);
+      const updatedBalls = await this.db.getAllBalls(this.matchId);
       const stateAfter = computeMatchState(match, updatedBalls);
       const completedInnings = this.innings;
       const currentInn = completedInnings === 1 ? stateAfter.innings1 : stateAfter.innings2;
       if (currentInn?.isComplete) {
-        const existingSummaries = this.db.getSummaries(this.matchId);
+        const existingSummaries = await this.db.getSummaries(this.matchId);
         if (!existingSummaries.some((s) => s.innings === completedInnings)) {
           void this.ai
             .generateInningsSummary(match, updatedBalls, completedInnings)
             .then(async (summary) => {
               if (!summary) return;
-              this.db.saveSummary(this.matchId, summary);
+              await this.db.saveSummary(this.matchId, summary);
               await this.bus.publish({
                 kind: 'innings_summary',
                 matchId: this.matchId,
@@ -323,8 +330,8 @@ export class MatchSimulator {
     }
   }
 
-  private resetMatch(): void {
-    this.db.resetDemoMatchState(this.matchId);
+  private async resetMatch(): Promise<void> {
+    await this.db.resetDemoMatchState(this.matchId);
     this.innings = 1;
     this.legalBallsInInnings = 0;
     this.wicketsInInnings = 0;

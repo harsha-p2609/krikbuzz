@@ -41,14 +41,15 @@ describe('Krikbuzz Live backend contract tests', () => {
     });
 
     const db = new KrikbuzzDatabase(config.dbPath);
-    db.seedAdmin(config.adminName, config.adminEmail, config.adminPassword);
-    db.ensureDemoMatch(config.demoOversLimit);
+    await db.seedAdmin(config.adminName, config.adminEmail, config.adminPassword);
+    await db.ensureDemoMatch(config.demoOversLimit);
 
     const bus = new PubSubBus('');
     await bus.connect();
 
     const ai = new AiService(config);
     const simulator = new MatchSimulator(db, bus, ai, config.ballIntervalMs);
+    await simulator.init();
 
     // Seed 3 initial deliveries.
     await simulator.step();
@@ -81,7 +82,7 @@ describe('Krikbuzz Live backend contract tests', () => {
     await ctx.wsHub.close();
     await ctx.bus.close();
     await new Promise<void>((resolve) => ctx.server.close(() => resolve()));
-    ctx.db.close();
+    await ctx.db.close();
   });
 
   it('GET /api/health returns ok and security headers are set', async () => {
@@ -289,7 +290,7 @@ describe('Krikbuzz Live backend contract tests', () => {
 
     // Advance simulator until Over 3 completes.
     for (let i = 0; i < 24; i += 1) {
-      const stats = ctx.db.getOverStats('demo', 1, 3);
+      const stats = await ctx.db.getOverStats('demo', 1, 3);
       if (stats.legalBalls >= 6) break;
       await ctx.simulator.step();
     }
@@ -369,7 +370,7 @@ describe('Krikbuzz Live backend contract tests', () => {
   it('persists async ball commentary and generates a 3-highlight innings summary', async () => {
     // Advance until innings 1 completes (5 overs limit in test config).
     for (let i = 0; i < 45; i += 1) {
-      if (ctx.db.getSummaries('demo').some((s) => s.innings === 1)) break;
+      if ((await ctx.db.getSummaries('demo')).some((s) => s.innings === 1)) break;
       await ctx.simulator.step();
     }
 

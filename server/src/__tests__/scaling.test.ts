@@ -40,9 +40,10 @@ describe('G1 multi-instance hub fan-out & status', () => {
     });
 
     const db = new KrikbuzzDatabase(config.dbPath);
-    db.ensureDemoMatch(config.demoOversLimit);
+    await db.ensureDemoMatch(config.demoOversLimit);
     const ai = new AiService(config);
     const simulator = new MatchSimulator(db, sharedBus, ai, config.ballIntervalMs);
+    await simulator.init();
 
     let hubRef: MatchWebSocketHub | null = null;
     const app = createApp({
@@ -86,8 +87,8 @@ describe('G1 multi-instance hub fan-out & status', () => {
     await new Promise<void>((resolve) => hub1.server.close(() => resolve()));
     await new Promise<void>((resolve) => hub2.server.close(() => resolve()));
     await sharedBus.close();
-    hub1.db.close();
-    hub2.db.close();
+    await hub1.db.close();
+    await hub2.db.close();
   });
 
   it('exposes X-Instance-Id header and GET /api/status without altering /api/health', async () => {

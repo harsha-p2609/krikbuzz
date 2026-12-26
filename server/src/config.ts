@@ -33,6 +33,8 @@ export interface ServerConfig {
   corsOrigins: string[];
   jwtSecret: string;
   jwtExpiresInSeconds: number;
+  mongodbUri: string;
+  mongodbDbName: string;
   dbPath: string;
   redisUrl: string;
   ballIntervalMs: number;
@@ -76,6 +78,8 @@ export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     corsOrigins,
     jwtSecret: process.env.JWT_SECRET || 'dev-only-change-me-krikbuzz-secret',
     jwtExpiresInSeconds: Number.isFinite(parsedExpiry) && parsedExpiry > 0 ? parsedExpiry : 604800,
+    mongodbUri: (process.env.MONGODB_URI || '').trim(),
+    mongodbDbName: (process.env.MONGODB_DB_NAME || 'krikbuzz_live').trim() || 'krikbuzz_live',
     dbPath: process.env.DB_PATH || './data/krikbuzz.db',
     redisUrl: (process.env.REDIS_URL || '').trim(),
     ballIntervalMs:

@@ -109,7 +109,7 @@ export function extractBearerToken(req: Request): string | null {
 
 export function createAuthMiddleware(
   secret: string,
-  lookupUser: (userId: string) => PublicUser | null,
+  lookupUser: (userId: string) => Promise<PublicUser | null> | PublicUser | null,
 ) {
   const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
     const token = extractBearerToken(req);
@@ -122,13 +122,16 @@ export function createAuthMiddleware(
       res.status(401).json({ error: 'Invalid or expired authentication token.' });
       return;
     }
-    const user = lookupUser(payload.sub);
-    if (!user) {
-      res.status(401).json({ error: 'Account no longer exists.' });
-      return;
-    }
-    req.user = user;
-    next();
+    Promise.resolve(lookupUser(payload.sub))
+      .then((user) => {
+        if (!user) {
+          res.status(401).json({ error: 'Account no longer exists.' });
+          return;
+        }
+        req.user = user;
+        next();
+      })
+      .catch(next);
   };
 
   const requireRole = (role: UserRole) => {

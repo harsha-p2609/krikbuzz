@@ -8,7 +8,7 @@ import express, {
 } from 'express';
 import cors from 'cors';
 import type { ServerConfig } from './config.js';
-import type { KrikbuzzDatabase } from './db.js';
+import { isDuplicateEntryError, type IKrikbuzzDatabase } from './dbTypes.js';
 import type { AiService } from './ai.js';
 import type { PubSubBus } from './pubsub.js';
 import type { MatchSimulator } from './simulator.js';
@@ -46,7 +46,7 @@ function asyncHandler(
 
 export interface AppDependencies {
   config: ServerConfig;
-  db: KrikbuzzDatabase;
+  db: IKrikbuzzDatabase;
   bus: PubSubBus;
   ai: AiService;
   simulator: MatchSimulator;
@@ -105,6 +105,7 @@ export function createApp(deps: AppDependencies) {
     res.json({
       status: 'ok',
       instanceId: config.instanceId,
+      dbDriver: db.driver,
       pubsubMode: bus.mode,
       connectedClients: getConnectedClients ? getConnectedClients() : 0,
       simulatorEnabled: config.enableSimulator,
@@ -118,64 +119,81 @@ export function createApp(deps: AppDependencies) {
     res.json({ user: req.user });
   });
 
-  app.post('/api/auth/signup', (req, res) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  app.post(
+    '/api/auth/signup',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.status(400).json({ error: 'Enter a valid email address.' });
-      return;
-    }
-    if (password.length < 6) {
-      res.status(400).json({ error: 'Password must be at least 6 characters.' });
-      return;
-    }
-    if (name.length < 2) {
-      res.status(400).json({ error: 'Name must be at least 2 characters.' });
-      return;
-    }
-    if (db.findUserByEmail(email)) {
-      res.status(409).json({ error: 'An account with this email already exists.' });
-      return;
-    }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: 'Enter a valid email address.' });
+        return;
+      }
+      if (password.length < 6) {
+        res.status(400).json({ error: 'Password must be at least 6 characters.' });
+        return;
+      }
+      if (name.length < 2) {
+        res.status(400).json({ error: 'Name must be at least 2 characters.' });
+        return;
+      }
+      if (await db.findUserByEmail(email)) {
+        res.status(409).json({ error: 'An account with this email already exists.' });
+        return;
+      }
 
-    // Never allow client-supplied role escalation during signup.
-    const user = db.createUser({ email, password, name, role: 'fan' });
-    const token = signJwt(user, config.jwtSecret, config.jwtExpiresInSeconds);
-    res.status(201).json({ token, user });
-  });
+      try {
+        // Never allow client-supplied role escalation during signup.
+        const user = await db.createUser({ email, password, name, role: 'fan' });
+        const token = signJwt(user, config.jwtSecret, config.jwtExpiresInSeconds);
+        res.status(201).json({ token, user });
+      } catch (err) {
+        if (isDuplicateEntryError(err)) {
+          res.status(409).json({ error: 'An account with this email already exists.' });
+          return;
+        }
+        throw err;
+      }
+    }),
+  );
 
-  app.post('/api/auth/login', (req, res) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  app.post(
+    '/api/auth/login',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-    if (!email || !password) {
-      res.status(400).json({ error: 'Email and password are required.' });
-      return;
-    }
+      if (!email || !password) {
+        res.status(400).json({ error: 'Email and password are required.' });
+        return;
+      }
 
-    const stored = db.findUserByEmail(email);
-    if (!stored || !verifyPassword(password, stored.passwordHash)) {
-      res.status(401).json({ error: 'Invalid email or password.' });
-      return;
-    }
+      const stored = await db.findUserByEmail(email);
+      if (!stored || !verifyPassword(password, stored.passwordHash)) {
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
 
-    const user = {
-      id: stored.id,
-      email: stored.email,
-      name: stored.name,
-      role: stored.role,
-      createdAt: stored.createdAt,
-    };
-    const token = signJwt(user, config.jwtSecret, config.jwtExpiresInSeconds);
-    res.json({ token, user });
-  });
+      const user = {
+        id: stored.id,
+        email: stored.email,
+        name: stored.name,
+        role: stored.role,
+        createdAt: stored.createdAt,
+      };
+      const token = signJwt(user, config.jwtSecret, config.jwtExpiresInSeconds);
+      res.json({ token, user });
+    }),
+  );
 
   // ---------------- Matches & Balls (M2, M3 - demo match contract untouched) ----------------
-  app.get('/api/matches', (_req, res) => {
-    res.json({ matches: db.getMatches() });
-  });
+  app.get(
+    '/api/matches',
+    asyncHandler(async (_req, res) => {
+      res.json({ matches: await db.getMatches() });
+    }),
+  );
 
   // ---------------- Real-Time Provider Matches (strictly isolated from demo) ----------------
   app.get(
@@ -207,122 +225,144 @@ export function createApp(deps: AppDependencies) {
     }),
   );
 
-  app.get('/api/matches/:id', (req, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
-    res.json({ match });
-  });
-
-  app.get('/api/matches/:id/balls', (req, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
-    const sinceRaw = Number(req.query.since ?? 0);
-    const since = Number.isFinite(sinceRaw) && sinceRaw > 0 ? Math.floor(sinceRaw) : 0;
-    const balls = db.getBallsSince(match.id, since);
-    res.json({ balls });
-  });
-
-  app.get('/api/matches/:id/summaries', (req, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
-    res.json({ summaries: db.getSummaries(match.id) });
-  });
-
-  // ---------------- Predictions & Leaderboard (M4) ----------------
-  app.get('/api/matches/:id/predictions', requireAuth, (req: AuthenticatedRequest, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
-    const predictions = db.getUserPredictions(match.id, req.user!.id);
-    res.json({ predictions });
-  });
-
-  app.post('/api/matches/:id/predictions', requireAuth, (req: AuthenticatedRequest, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
-
-    const innings = Number(req.body?.innings);
-    const over = Number(req.body?.over);
-    const bucket = String(req.body?.bucket || '') as PredictionBucket;
-
-    if (innings !== 1 && innings !== 2) {
-      res.status(400).json({ error: 'innings must be 1 or 2.' });
-      return;
-    }
-    if (!Number.isInteger(over) || over < 1 || over > match.oversLimit) {
-      res.status(400).json({ error: `over must be an integer between 1 and ${match.oversLimit}.` });
-      return;
-    }
-    if (!VALID_BUCKETS.has(bucket)) {
-      res.status(400).json({ error: 'bucket must be 0-5, 6-10, or 11+.' });
-      return;
-    }
-
-    if (db.hasOverStarted(match.id, innings, over)) {
-      res.status(409).json({ error: `Over ${over} has already started and predictions are locked.` });
-      return;
-    }
-
-    try {
-      const record = db.createPrediction({
-        matchId: match.id,
-        userId: req.user!.id,
-        userName: req.user!.name,
-        innings,
-        over,
-        bucket,
-      });
-      res.status(201).json(record);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '';
-      if (message.includes('UNIQUE constraint')) {
-        res.status(409).json({
-          error: `You already submitted a prediction for Innings ${innings}, Over ${over}.`,
-        });
+  app.get(
+    '/api/matches/:id',
+    asyncHandler(async (req, res) => {
+      const match = await db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
         return;
       }
-      throw err;
-    }
-  });
+      res.json({ match });
+    }),
+  );
 
-  app.get('/api/matches/:id/leaderboard', (req, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
-    res.json({ leaderboard: db.getLeaderboard(match.id) });
-  });
+  app.get(
+    '/api/matches/:id/balls',
+    asyncHandler(async (req, res) => {
+      const match = await db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      const sinceRaw = Number(req.query.since ?? 0);
+      const since = Number.isFinite(sinceRaw) && sinceRaw > 0 ? Math.floor(sinceRaw) : 0;
+      const balls = await db.getBallsSince(match.id, since);
+      res.json({ balls });
+    }),
+  );
+
+  app.get(
+    '/api/matches/:id/summaries',
+    asyncHandler(async (req, res) => {
+      const match = await db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      res.json({ summaries: await db.getSummaries(match.id) });
+    }),
+  );
+
+  // ---------------- Predictions & Leaderboard (M4) ----------------
+  app.get(
+    '/api/matches/:id/predictions',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const match = await db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      const predictions = await db.getUserPredictions(match.id, req.user!.id);
+      res.json({ predictions });
+    }),
+  );
+
+  app.post(
+    '/api/matches/:id/predictions',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const match = await db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+
+      const innings = Number(req.body?.innings);
+      const over = Number(req.body?.over);
+      const bucket = String(req.body?.bucket || '') as PredictionBucket;
+
+      if (innings !== 1 && innings !== 2) {
+        res.status(400).json({ error: 'innings must be 1 or 2.' });
+        return;
+      }
+      if (!Number.isInteger(over) || over < 1 || over > match.oversLimit) {
+        res.status(400).json({ error: `over must be an integer between 1 and ${match.oversLimit}.` });
+        return;
+      }
+      if (!VALID_BUCKETS.has(bucket)) {
+        res.status(400).json({ error: 'bucket must be 0-5, 6-10, or 11+.' });
+        return;
+      }
+
+      if (await db.hasOverStarted(match.id, innings, over)) {
+        res.status(409).json({ error: `Over ${over} has already started and predictions are locked.` });
+        return;
+      }
+
+      try {
+        const record = await db.createPrediction({
+          matchId: match.id,
+          userId: req.user!.id,
+          userName: req.user!.name,
+          innings,
+          over,
+          bucket,
+        });
+        res.status(201).json(record);
+      } catch (err) {
+        if (isDuplicateEntryError(err)) {
+          res.status(409).json({
+            error: `You already submitted a prediction for Innings ${innings}, Over ${over}.`,
+          });
+          return;
+        }
+        throw err;
+      }
+    }),
+  );
+
+  app.get(
+    '/api/matches/:id/leaderboard',
+    asyncHandler(async (req, res) => {
+      const match = await db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      res.json({ leaderboard: await db.getLeaderboard(match.id) });
+    }),
+  );
 
   // ---------------- Fan Chat (M5) ----------------
-  app.get('/api/matches/:id/chat', (req, res) => {
-    const match = db.getMatch(req.params.id);
-    if (!match) {
-      res.status(404).json({ error: 'Match not found.' });
-      return;
-    }
-    res.json({ messages: db.getChatHistory(match.id, 100) });
-  });
+  app.get(
+    '/api/matches/:id/chat',
+    asyncHandler(async (req, res) => {
+      const match = await db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      res.json({ messages: await db.getChatHistory(match.id, 100) });
+    }),
+  );
 
   app.post(
     '/api/matches/:id/chat',
     requireAuth,
     asyncHandler(async (req, res) => {
-      const match = db.getMatch(req.params.id);
+      const match = await db.getMatch(req.params.id);
       if (!match) {
         res.status(404).json({ error: 'Match not found.' });
         return;
@@ -363,7 +403,7 @@ export function createApp(deps: AppDependencies) {
 
       await bus.recordRateLimitEvent(rateKey, 10_000);
 
-      const message = db.insertChatMessage({
+      const message = await db.insertChatMessage({
         matchId: match.id,
         userId,
         userName: req.user!.name,
@@ -381,7 +421,7 @@ export function createApp(deps: AppDependencies) {
     '/api/matches/:id/chat/:messageId/reactions',
     requireAuth,
     asyncHandler(async (req, res) => {
-      const match = db.getMatch(req.params.id);
+      const match = await db.getMatch(req.params.id);
       if (!match) {
         res.status(404).json({ error: 'Match not found.' });
         return;
@@ -391,7 +431,7 @@ export function createApp(deps: AppDependencies) {
         res.status(400).json({ error: 'Unsupported reaction emoji.' });
         return;
       }
-      const reactions = db.toggleChatReaction(
+      const reactions = await db.toggleChatReaction(
         match.id,
         req.params.messageId,
         req.user!.id,
@@ -415,7 +455,7 @@ export function createApp(deps: AppDependencies) {
   app.post(
     '/api/matches/:id/ask',
     asyncHandler(async (req, res) => {
-      const match = db.getMatch(req.params.id);
+      const match = await db.getMatch(req.params.id);
       if (!match) {
         res.status(404).json({ error: 'Match not found.' });
         return;
@@ -427,7 +467,7 @@ export function createApp(deps: AppDependencies) {
         return;
       }
 
-      const balls = db.getAllBalls(match.id);
+      const balls = await db.getAllBalls(match.id);
       const answer = await ai.answerMatchQuestion(match, balls, question);
       res.json(answer);
     }),

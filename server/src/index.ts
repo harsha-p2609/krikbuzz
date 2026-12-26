@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readConfig } from './config.js';
-import { KrikbuzzDatabase } from './db.js';
+import { createDatabase } from './createDatabase.js';
 import { AiService } from './ai.js';
 import { PubSubBus } from './pubsub.js';
 import { MatchWebSocketHub } from './wsHub.js';
@@ -15,21 +15,22 @@ async function main() {
   ) {
     throw new Error('JWT_SECRET must be set to a strong unique value in production.');
   }
-  const db = new KrikbuzzDatabase(config.dbPath);
-  db.seedAdmin(config.adminName, config.adminEmail, config.adminPassword);
+  const db = await createDatabase(config);
+  await db.seedAdmin(config.adminName, config.adminEmail, config.adminPassword);
   if (config.seedDemoFan) {
-    db.seedDemoFan(config.demoFanName, config.demoFanEmail, config.demoFanPassword);
+    await db.seedDemoFan(config.demoFanName, config.demoFanEmail, config.demoFanPassword);
   }
-  db.ensureDemoMatch(config.demoOversLimit);
+  await db.ensureDemoMatch(config.demoOversLimit);
 
   const bus = new PubSubBus(config.redisUrl);
   await bus.connect();
 
   const ai = new AiService(config);
   const simulator = new MatchSimulator(db, bus, ai, config.ballIntervalMs);
+  await simulator.init();
 
   // Seed initial balls on a brand new DB so first-time visitors immediately see live state.
-  if (db.getAllBalls('demo').length === 0) {
+  if ((await db.getAllBalls('demo')).length === 0) {
     for (let i = 0; i < 6; i += 1) {
       await simulator.step();
     }
@@ -50,7 +51,7 @@ async function main() {
 
   server.listen(config.port, config.host, () => {
     console.log(
-      `Krikbuzz Live API listening on http://${config.host}:${config.port} (instance=${config.instanceId}, pubsub=${bus.mode}, simulator=${config.enableSimulator ? `${config.ballIntervalMs}ms` : 'off'})`,
+      `Krikbuzz Live API listening on http://${config.host}:${config.port} (instance=${config.instanceId}, db=${db.driver}, pubsub=${bus.mode}, simulator=${config.enableSimulator ? `${config.ballIntervalMs}ms` : 'off'})`,
     );
     if (config.enableSimulator) {
       simulator.start();
@@ -65,7 +66,7 @@ async function main() {
     await wsHub.close();
     await bus.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    db.close();
+    await db.close();
     process.exit(0);
   };
 
