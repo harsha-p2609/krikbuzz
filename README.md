@@ -1,6 +1,8 @@
 # Krikbuzz Live
 
-**Live Demo:** https://krikbuzz-o3lz.onrender.com *(single-service Render deployment serving the frontend, REST API, WebSockets, MongoDB Atlas, Groq `qwen/qwen3.8-27b`, and the always-live `demo` simulator; free-tier instances may take ~30–60s to wake after inactivity)*
+**Live App (Frontend on Vercel):** https://krikbuzz-eta-black.vercel.app/login *(opens the full-screen 3D login page first; sign in or click **Continue as Fan** to enter the live match centre)*
+
+**Live API & WebSocket (Backend on Render):** https://krikbuzz-o3lz.onrender.com *(MongoDB Atlas, Groq `qwen/qwen3.8-27b`, and the always-live `demo` simulator; free-tier instances may take ~30-60s to wake after inactivity)*
 
 Mobile-first real-time cricket match centre built with React, TypeScript, Vite, Tailwind CSS, Three.js / React Three Fiber, Express, WebSockets (`ws`), MongoDB (`mongodb` driver with zero-config SQLite fallback via `node:sqlite`), and optional Redis pub/sub scaling.
 
