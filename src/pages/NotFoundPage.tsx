@@ -12,7 +12,7 @@ export function NotFoundPage() {
       </p>
       <div className="mt-6 flex justify-center gap-3">
         <Link
-          to="/"
+          to="/matches"
           className="rounded-md bg-[#FF7939] px-4 py-2 text-xs font-bold uppercase tracking-[0.05em] text-[#151515] hover:bg-[#E86629]"
         >
           View matches

@@ -63,7 +63,7 @@ export function MatchCentrePage() {
     return (
       <div className="space-y-4">
         <Link
-          to="/"
+          to="/matches"
           className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.05em] text-[#929292] hover:text-[#F5F5F2]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -78,7 +78,7 @@ export function MatchCentrePage() {
     return (
       <div className="space-y-4">
         <Link
-          to="/"
+          to="/matches"
           className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.05em] text-[#929292] hover:text-[#F5F5F2]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -97,7 +97,7 @@ export function MatchCentrePage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#929292]">
         <Link
-          to="/"
+          to="/matches"
           className="inline-flex items-center gap-1.5 font-medium uppercase tracking-[0.05em] transition-colors hover:text-[#F5F5F2]"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

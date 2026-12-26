@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, User as UserIcon } from '
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { computeMatchState } from '../lib/cricketMath';
+import { storage } from '../lib/storage';
 import type { BallEvent, MatchSummary } from '../types/cricket';
 import { BrandMark } from '../components/BrandMark';
 import { ErrorBanner } from '../components/ErrorBanner';
@@ -68,6 +69,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       } else {
         await login(email, password);
       }
+      storage.setGuestSession(false);
       navigate('/matches/demo');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
@@ -79,6 +81,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   function handleContinueAsFan() {
     // Ensure guest entry never retains an elevated admin session.
     logout();
+    storage.setGuestSession(true);
     navigate('/matches/demo');
   }
 

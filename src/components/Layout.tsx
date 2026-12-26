@@ -2,6 +2,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, ShieldCheck, User as UserIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { storage } from '../lib/storage';
 import { BrandMark } from './BrandMark';
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -12,7 +13,8 @@ export function Layout({ children }: { children: ReactNode }) {
 
   function handleLogout() {
     logout();
-    navigate('/');
+    storage.setGuestSession(false);
+    navigate('/login');
   }
 
   if (isAuthRoute) {
@@ -44,7 +46,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
           <div className="flex items-center gap-6">
             <Link
-              to="/"
+              to="/matches"
               className="inline-flex items-center gap-2.5 text-sm font-bold tracking-tight text-[#F5F5F2] uppercase"
             >
               <BrandMark size={28} />
@@ -55,7 +57,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
             <nav aria-label="Primary" className="hidden items-center gap-1 sm:flex">
               <NavLink
-                to="/"
+                to="/matches"
                 end
                 className={({ isActive }) =>
                   `rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.06em] transition-colors ${
@@ -159,7 +161,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <span>Real-time cricket match centre</span>
           </div>
           <nav aria-label="Legal and navigation" className="flex flex-wrap items-center gap-5">
-            <Link to="/" className="transition-colors hover:text-[#F5F5F2]">
+            <Link to="/matches" className="transition-colors hover:text-[#F5F5F2]">
               Matches
             </Link>
             <Link to="/matches/demo" className="transition-colors hover:text-[#F5F5F2]">

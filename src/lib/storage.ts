@@ -3,6 +3,7 @@ import type { BallEvent, InningsSummary, MatchSummary, User } from '../types/cri
 const KEYS = {
   token: 'krikbuzz.auth.token',
   user: 'krikbuzz.auth.user',
+  guest: 'krikbuzz.auth.guest',
   notifications: 'krikbuzz.notifications.wickets',
   matchCachePrefix: 'krikbuzz.match.cache.',
   matchesList: 'krikbuzz.matches.list',
@@ -98,6 +99,13 @@ export const storage = {
     if (user) safeSessionWrite(KEYS.user, user);
     else safeSessionRemove(KEYS.user);
     safeRemove(KEYS.user);
+  },
+  isGuestSession(): boolean {
+    return safeSessionRead<boolean>(KEYS.guest) === true;
+  },
+  setGuestSession(active: boolean): void {
+    if (active) safeSessionWrite(KEYS.guest, true);
+    else safeSessionRemove(KEYS.guest);
   },
   getWicketAlertsEnabled(): boolean {
     return safeRead<boolean>(KEYS.notifications) === true;
