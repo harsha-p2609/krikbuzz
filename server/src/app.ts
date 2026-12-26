@@ -12,7 +12,8 @@ import type { KrikbuzzDatabase } from './db.js';
 import type { AiService } from './ai.js';
 import type { PubSubBus } from './pubsub.js';
 import type { MatchSimulator } from './simulator.js';
-import type { PredictionBucket } from './types.js';
+import { RealCricketService } from './realCricketService.js';
+import type { ChatReplyRef, PredictionBucket, ReactionEmoji } from './types.js';
 import {
   createAuthMiddleware,
   signJwt,
@@ -21,6 +22,19 @@ import {
 } from './auth.js';
 
 const VALID_BUCKETS = new Set<PredictionBucket>(['0-5', '6-10', '11+']);
+const VALID_REACTIONS = new Set<ReactionEmoji>(['❤️', '🔥', '👏', '🏏', '😂']);
+
+function sanitizeReplyRef(raw: unknown): ChatReplyRef | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Record<string, unknown>;
+  const kind = candidate.kind === 'ball' || candidate.kind === 'message' ? candidate.kind : null;
+  const id = typeof candidate.id === 'string' ? candidate.id.trim().slice(0, 120) : '';
+  const label = typeof candidate.label === 'string' ? candidate.label.trim().slice(0, 80) : '';
+  const snippet = typeof candidate.snippet === 'string' ? candidate.snippet.trim().slice(0, 160) : '';
+  if (!kind || !id || !label || !snippet) return null;
+  const seq = typeof candidate.seq === 'number' && Number.isInteger(candidate.seq) ? candidate.seq : undefined;
+  return { kind, id, ...(seq !== undefined ? { seq } : {}), label, snippet };
+}
 
 function asyncHandler(
   fn: (req: AuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>,
@@ -36,11 +50,13 @@ export interface AppDependencies {
   bus: PubSubBus;
   ai: AiService;
   simulator: MatchSimulator;
+  realCricket?: RealCricketService;
   getConnectedClients?: () => number;
 }
 
 export function createApp(deps: AppDependencies) {
   const { config, db, bus, ai, simulator, getConnectedClients } = deps;
+  const realCricket = deps.realCricket || new RealCricketService(config);
   const app = express();
 
   const { requireAuth, requireRole } = createAuthMiddleware(config.jwtSecret, (userId) =>
@@ -156,10 +172,40 @@ export function createApp(deps: AppDependencies) {
     res.json({ token, user });
   });
 
-  // ---------------- Matches & Balls (M2, M3) ----------------
+  // ---------------- Matches & Balls (M2, M3 - demo match contract untouched) ----------------
   app.get('/api/matches', (_req, res) => {
     res.json({ matches: db.getMatches() });
   });
+
+  // ---------------- Real-Time Provider Matches (strictly isolated from demo) ----------------
+  app.get(
+    '/api/real-matches',
+    asyncHandler(async (req, res) => {
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const payload = await realCricket.getMatches(forceRefresh);
+      res.json(payload);
+    }),
+  );
+
+  app.get(
+    '/api/real-matches/:id',
+    asyncHandler(async (req, res) => {
+      const matchId = req.params.id.trim();
+      if (!matchId || matchId === 'demo') {
+        res.status(404).json({
+          error: 'Simulated match "demo" is served at /api/matches/demo, not /api/real-matches.',
+        });
+        return;
+      }
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const payload = await realCricket.getMatchDetail(matchId, forceRefresh);
+      if (payload.configured && !payload.match && !payload.error) {
+        res.status(404).json({ error: 'Real match not found.' });
+        return;
+      }
+      res.json(payload);
+    }),
+  );
 
   app.get('/api/matches/:id', (req, res) => {
     const match = db.getMatch(req.params.id);
@@ -292,6 +338,8 @@ export function createApp(deps: AppDependencies) {
         return;
       }
 
+      const replyTo = sanitizeReplyRef(req.body?.replyTo);
+
       // Rate limit: 5 messages per 10 seconds per user (shared via Redis when configured).
       const userId = req.user!.id;
       const rateKey = `chat:${match.id}:${userId}`;
@@ -321,10 +369,45 @@ export function createApp(deps: AppDependencies) {
         userName: req.user!.name,
         role: req.user!.role,
         text,
+        replyTo,
       });
 
       await bus.publish({ kind: 'chat', matchId: match.id, message });
       res.status(201).json(message);
+    }),
+  );
+
+  app.post(
+    '/api/matches/:id/chat/:messageId/reactions',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const match = db.getMatch(req.params.id);
+      if (!match) {
+        res.status(404).json({ error: 'Match not found.' });
+        return;
+      }
+      const emoji = String(req.body?.emoji || '') as ReactionEmoji;
+      if (!VALID_REACTIONS.has(emoji)) {
+        res.status(400).json({ error: 'Unsupported reaction emoji.' });
+        return;
+      }
+      const reactions = db.toggleChatReaction(
+        match.id,
+        req.params.messageId,
+        req.user!.id,
+        emoji,
+      );
+      if (!reactions) {
+        res.status(404).json({ error: 'Chat message not found.' });
+        return;
+      }
+      await bus.publish({
+        kind: 'chat_reaction',
+        matchId: match.id,
+        messageId: req.params.messageId,
+        reactions,
+      });
+      res.json({ messageId: req.params.messageId, reactions });
     }),
   );
 

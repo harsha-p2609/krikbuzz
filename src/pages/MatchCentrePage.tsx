@@ -214,8 +214,16 @@ export function MatchCentrePage() {
           {mobileTab === 'chat' && (
             <FanChatPanel
               messages={stream.chatMessages}
+              balls={stream.balls}
+              summaries={stream.summaries}
               user={user}
+              connectionState={stream.connectionState}
+              connectedFans={stream.connectedFans}
+              historyLoading={stream.chatHistoryLoading}
+              historyError={stream.chatHistoryError}
+              onRetryHistory={stream.retryChatHistory}
               onSend={stream.sendChatMessage}
+              onReact={stream.toggleChatReaction}
             />
           )}
           {mobileTab === 'ask' && <AskMatchPanel matchId={stream.match.id} />}
@@ -313,8 +321,16 @@ export function MatchCentrePage() {
             {desktopRightTab === 'chat' && (
               <FanChatPanel
                 messages={stream.chatMessages}
+                balls={stream.balls}
+                summaries={stream.summaries}
                 user={user}
+                connectionState={stream.connectionState}
+                connectedFans={stream.connectedFans}
+                historyLoading={stream.chatHistoryLoading}
+                historyError={stream.chatHistoryError}
+                onRetryHistory={stream.retryChatHistory}
                 onSend={stream.sendChatMessage}
+                onReact={stream.toggleChatReaction}
               />
             )}
           </div>

@@ -42,10 +42,38 @@ function safeRemove(key: string): void {
   }
 }
 
+function safeSessionRead<T>(key: string): T | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function safeSessionWrite(key: string, value: unknown): void {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+function safeSessionRemove(key: string): void {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export const storage = {
+  // Store auth token and user per tab in sessionStorage so multiple accounts
+  // can stay signed in simultaneously across different browser tabs and survive reloads.
   getToken(): string | null {
     try {
-      return window.localStorage.getItem(KEYS.token);
+      return window.sessionStorage.getItem(KEYS.token);
     } catch {
       return null;
     }
@@ -53,20 +81,23 @@ export const storage = {
   setToken(token: string | null): void {
     try {
       if (token) {
-        window.localStorage.setItem(KEYS.token, token);
+        window.sessionStorage.setItem(KEYS.token, token);
       } else {
-        window.localStorage.removeItem(KEYS.token);
+        window.sessionStorage.removeItem(KEYS.token);
       }
+      // Clear any legacy shared localStorage token to prevent cross-tab leakage.
+      window.localStorage.removeItem(KEYS.token);
     } catch {
       // Ignore storage errors.
     }
   },
   getUser(): User | null {
-    return safeRead<User>(KEYS.user);
+    return safeSessionRead<User>(KEYS.user);
   },
   setUser(user: User | null): void {
-    if (user) safeWrite(KEYS.user, user);
-    else safeRemove(KEYS.user);
+    if (user) safeSessionWrite(KEYS.user, user);
+    else safeSessionRemove(KEYS.user);
+    safeRemove(KEYS.user);
   },
   getWicketAlertsEnabled(): boolean {
     return safeRead<boolean>(KEYS.notifications) === true;

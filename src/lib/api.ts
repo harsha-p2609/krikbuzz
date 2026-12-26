@@ -3,11 +3,16 @@ import type {
   AuthResponse,
   BallEvent,
   ChatMessage,
+  ChatReactionSummary,
+  ChatReplyRef,
   InningsSummary,
   LeaderboardEntry,
   MatchSummary,
   PredictionBucket,
   PredictionRecord,
+  ReactionEmoji,
+  RealMatchDetailPayload,
+  RealMatchesPayload,
 } from '../types/cricket';
 import { APP_CONFIG, buildApiUrl } from './config';
 import { ApiError, localDemoEngine } from './mockService';
@@ -207,15 +212,33 @@ export const api = {
     }
   },
 
-  async sendChat(matchId: string, text: string): Promise<ChatMessage> {
+  async sendChat(matchId: string, text: string, replyTo?: ChatReplyRef | null): Promise<ChatMessage> {
     const mode = await detectDataMode();
     if (mode === 'mock') {
-      return localDemoEngine.postChat(storage.getToken(), matchId, text);
+      return localDemoEngine.postChat(storage.getToken(), matchId, text, replyTo);
     }
     return requestJson<ChatMessage>(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(replyTo ? { text, replyTo } : { text }),
     });
+  },
+
+  async toggleChatReaction(
+    matchId: string,
+    messageId: string,
+    emoji: ReactionEmoji,
+  ): Promise<{ messageId: string; reactions: ChatReactionSummary[] }> {
+    const mode = await detectDataMode();
+    if (mode === 'mock') {
+      return localDemoEngine.toggleChatReaction(storage.getToken(), matchId, messageId, emoji);
+    }
+    return requestJson<{ messageId: string; reactions: ChatReactionSummary[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/chat/${encodeURIComponent(messageId)}/reactions`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ emoji }),
+      },
+    );
   },
 
   async askMatch(matchId: string, question: string): Promise<AskResponse> {
@@ -252,6 +275,42 @@ export const api = {
     } catch {
       return [];
     }
+  },
+
+  async getRealMatches(forceRefresh = false): Promise<RealMatchesPayload> {
+    const mode = await detectDataMode();
+    if (mode === 'mock') {
+      return {
+        configured: false,
+        provider: 'cricketdata.org',
+        lastUpdated: null,
+        cacheTtlSeconds: 60,
+        matches: [],
+        error: 'Backend server is not running. Start the backend with CRICKET_API_KEY in .env to view real matches.',
+      };
+    }
+    const qs = forceRefresh ? '?refresh=1' : '';
+    return requestJson<RealMatchesPayload>(`/api/real-matches${qs}`);
+  },
+
+  async getRealMatchDetail(matchId: string, forceRefresh = false): Promise<RealMatchDetailPayload> {
+    const mode = await detectDataMode();
+    if (mode === 'mock') {
+      return {
+        configured: false,
+        provider: 'cricketdata.org',
+        lastUpdated: null,
+        match: null,
+        scorecard: [],
+        balls: [],
+        ballsAvailable: false,
+        error: 'Backend server is not running. Start the backend with CRICKET_API_KEY in .env to view real match details.',
+      };
+    }
+    const qs = forceRefresh ? '?refresh=1' : '';
+    return requestJson<RealMatchDetailPayload>(
+      `/api/real-matches/${encodeURIComponent(matchId)}${qs}`,
+    );
   },
 };
 

@@ -3,12 +3,15 @@ import type {
   AuthResponse,
   BallEvent,
   ChatMessage,
+  ChatReactionSummary,
+  ChatReplyRef,
   ExtraType,
   InningsSummary,
   LeaderboardEntry,
   MatchSummary,
   PredictionBucket,
   PredictionRecord,
+  ReactionEmoji,
   User,
 } from '../types/cricket';
 import {
@@ -170,6 +173,7 @@ function createInningsSummary(
 interface MockListener {
   onBall: (ball: BallEvent) => void;
   onChat: (message: ChatMessage) => void;
+  onReaction?: (messageId: string, reactions: ChatReactionSummary[]) => void;
   onSummary: (summary: InningsSummary) => void;
   onLeaderboard: (entries: LeaderboardEntry[]) => void;
   onReset: () => void;
@@ -396,7 +400,12 @@ class LocalDemoEngine {
     return record;
   }
 
-  postChat(token: string | null, matchId: string, text: string): ChatMessage {
+  postChat(
+    token: string | null,
+    matchId: string,
+    text: string,
+    replyTo?: ChatReplyRef | null,
+  ): ChatMessage {
     const user = this.resolveUser(token);
     if (!user) throw new ApiError('Sign in required to post in fan chat.', 401);
     if (matchId !== this.match.id) throw new ApiError('Match not found.', 404);
@@ -436,6 +445,8 @@ class LocalDemoEngine {
       userName: user.name,
       role: user.role,
       text: trimmed,
+      replyTo: replyTo ?? null,
+      reactions: [],
       timestamp: new Date(now).toISOString(),
     };
     this.chatMessages.push(msg);
@@ -447,6 +458,42 @@ class LocalDemoEngine {
       listener.onChat(msg);
     }
     return msg;
+  }
+
+  toggleChatReaction(
+    token: string | null,
+    matchId: string,
+    messageId: string,
+    emoji: ReactionEmoji,
+  ): { messageId: string; reactions: ChatReactionSummary[] } {
+    const user = this.resolveUser(token);
+    if (!user) throw new ApiError('Sign in required to react to messages.', 401);
+    if (matchId !== this.match.id) throw new ApiError('Match not found.', 404);
+    const valid: ReactionEmoji[] = ['❤️', '🔥', '👏', '🏏', '😂'];
+    if (!valid.includes(emoji)) throw new ApiError('Unsupported reaction emoji.', 400);
+
+    const msg = this.chatMessages.find((m) => m.id === messageId);
+    if (!msg) throw new ApiError('Message not found.', 404);
+
+    const current = msg.reactions ? msg.reactions.map((r) => ({ ...r, userIds: [...r.userIds] })) : [];
+    const existing = current.find((r) => r.emoji === emoji);
+    if (existing) {
+      if (existing.userIds.includes(user.id)) {
+        existing.userIds = existing.userIds.filter((id) => id !== user.id);
+      } else {
+        existing.userIds.push(user.id);
+      }
+      existing.count = existing.userIds.length;
+    } else {
+      current.push({ emoji, count: 1, userIds: [user.id] });
+    }
+    const cleaned = current.filter((r) => r.count > 0);
+    msg.reactions = cleaned;
+
+    for (const listener of this.listeners) {
+      listener.onReaction?.(messageId, cleaned);
+    }
+    return { messageId, reactions: cleaned };
   }
 
   askMatch(matchId: string, question: string): AskResponse {

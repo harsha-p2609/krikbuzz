@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BallEvent,
   ChatMessage,
+  ChatReplyRef,
   ConnectionState,
   InningsSummary,
   LeaderboardEntry,
   MatchSummary,
   PredictionBucket,
   PredictionRecord,
+  ReactionEmoji,
 } from '../types/cricket';
 import { api, detectDataMode } from '../lib/api';
 import {
@@ -33,6 +35,9 @@ export function useMatchStream(
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [myPredictions, setMyPredictions] = useState<PredictionRecord[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatHistoryLoading, setChatHistoryLoading] = useState(true);
+  const [chatHistoryError, setChatHistoryError] = useState<string | null>(null);
+  const [connectedFans, setConnectedFans] = useState<number | null>(null);
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>('connecting');
@@ -135,20 +140,44 @@ export function useMatchStream(
     [persistSnapshot],
   );
 
-  const refreshAuxiliaryData = useCallback(async () => {
+  const retryChatHistory = useCallback(async () => {
+    setChatHistoryLoading(true);
+    setChatHistoryError(null);
     try {
-      const [board, chat, preds, sums] = await Promise.all([
+      const chat = await api.getChatHistory(matchId);
+      setChatMessages(chat);
+    } catch {
+      setChatHistoryError('Unable to load chat history right now.');
+    } finally {
+      setChatHistoryLoading(false);
+    }
+  }, [matchId]);
+
+  const refreshAuxiliaryData = useCallback(async () => {
+    setChatHistoryLoading(true);
+    setChatHistoryError(null);
+    try {
+      const [board, chatResult, preds, sums] = await Promise.all([
         api.getLeaderboard(matchId).catch(() => []),
-        api.getChatHistory(matchId).catch(() => []),
+        api
+          .getChatHistory(matchId)
+          .then((data) => ({ ok: true as const, data }))
+          .catch(() => ({ ok: false as const, data: [] as ChatMessage[] })),
         userId ? api.getMyPredictions(matchId).catch(() => []) : Promise.resolve([]),
         api.getSummaries(matchId).catch(() => []),
       ]);
       setLeaderboard(board);
-      setChatMessages(chat);
+      if (chatResult.ok) {
+        setChatMessages(chatResult.data);
+      } else {
+        setChatHistoryError('Unable to load chat history right now.');
+      }
       setMyPredictions(preds);
       if (sums.length > 0) setSummaries(sums);
     } catch {
       // Auxiliary data errors should not disrupt the live scorecard feed.
+    } finally {
+      setChatHistoryLoading(false);
     }
   }, [matchId, userId]);
 
@@ -210,6 +239,11 @@ export function useMatchStream(
                 prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
               );
             },
+            onReaction: (messageId, reactions) => {
+              setChatMessages((prev) =>
+                prev.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
+              );
+            },
             onSummary: (summary) => {
               setSummaries((prev) =>
                 prev.some((s) => s.innings === summary.innings) ? prev : [...prev, summary],
@@ -260,6 +294,16 @@ export function useMatchStream(
                     ? prev
                     : [...prev, incomingChat],
                 );
+              } else if (msg.type === 'chat_reaction') {
+                setChatMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m,
+                  ),
+                );
+              } else if (msg.type === 'presence') {
+                if (typeof msg.count === 'number' && Number.isFinite(msg.count)) {
+                  setConnectedFans(msg.count);
+                }
               } else if (msg.type === 'leaderboard') {
                 setLeaderboard(msg.leaderboard);
               } else if (msg.type === 'innings_summary') {
@@ -346,10 +390,23 @@ export function useMatchStream(
   );
 
   const sendChatMessage = useCallback(
-    async (text: string) => {
-      const sent = await api.sendChat(matchId, text);
+    async (text: string, replyTo?: ChatReplyRef | null) => {
+      const sent = await api.sendChat(matchId, text, replyTo);
       setChatMessages((prev) => (prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]));
       return sent;
+    },
+    [matchId],
+  );
+
+  const toggleChatReaction = useCallback(
+    async (messageId: string, emoji: ReactionEmoji) => {
+      const updated = await api.toggleChatReaction(matchId, messageId, emoji);
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === updated.messageId ? { ...m, reactions: updated.reactions } : m,
+        ),
+      );
+      return updated;
     },
     [matchId],
   );
@@ -387,6 +444,9 @@ export function useMatchStream(
     leaderboard,
     myPredictions,
     chatMessages,
+    chatHistoryLoading,
+    chatHistoryError,
+    connectedFans,
     loading,
     error,
     connectionState,
@@ -397,6 +457,8 @@ export function useMatchStream(
     lastUpdatedAt,
     submitPrediction,
     sendChatMessage,
+    toggleChatReaction,
+    retryChatHistory,
     triggerSimulateBall,
     replayCatchUp,
     refreshAuxiliaryData,

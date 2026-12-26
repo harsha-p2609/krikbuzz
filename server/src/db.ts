@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import type {
   BallEvent,
   ChatMessage,
+  ChatReactionSummary,
+  ChatReplyRef,
   ExtraType,
   InningsSummary,
   LeaderboardEntry,
@@ -12,6 +14,7 @@ import type {
   PredictionBucket,
   PredictionRecord,
   PublicUser,
+  ReactionEmoji,
   StoredUser,
   TeamInfo,
   UserRole,
@@ -122,12 +125,27 @@ export class KrikbuzzDatabase {
         user_name TEXT NOT NULL,
         role TEXT NOT NULL,
         text TEXT NOT NULL,
+        reply_to_json TEXT,
         timestamp TEXT NOT NULL,
         FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
       );
 
       CREATE INDEX IF NOT EXISTS idx_chat_match_time
         ON chat_messages (match_id, timestamp);
+
+      CREATE TABLE IF NOT EXISTS chat_reactions (
+        message_id TEXT NOT NULL,
+        match_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        emoji TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (message_id, user_id, emoji),
+        FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE,
+        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_chat_reactions_match_msg
+        ON chat_reactions (match_id, message_id);
 
       CREATE TABLE IF NOT EXISTS innings_summaries (
         match_id TEXT NOT NULL,
@@ -140,6 +158,12 @@ export class KrikbuzzDatabase {
         FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
       );
     `);
+
+    // Safe additive migration for pre-existing chat_messages tables.
+    const cols = this.db.prepare(`PRAGMA table_info(chat_messages)`).all() as SqlRow[];
+    if (!cols.some((c) => String(c.name) === 'reply_to_json')) {
+      this.db.exec(`ALTER TABLE chat_messages ADD COLUMN reply_to_json TEXT;`);
+    }
   }
 
   close(): void {
@@ -578,19 +602,91 @@ export class KrikbuzzDatabase {
 
   // ---------------- Chat ----------------
 
-  insertChatMessage(input: Omit<ChatMessage, 'id' | 'timestamp'>): ChatMessage {
+  insertChatMessage(input: Omit<ChatMessage, 'id' | 'timestamp' | 'reactions'>): ChatMessage {
     const msg: ChatMessage = {
       ...input,
       id: `chat-${crypto.randomUUID()}`,
+      replyTo: input.replyTo ?? null,
+      reactions: [],
       timestamp: new Date().toISOString(),
     };
     this.db
       .prepare(
-        `INSERT INTO chat_messages (id, match_id, user_id, user_name, role, text, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO chat_messages (
+          id, match_id, user_id, user_name, role, text, reply_to_json, timestamp
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(msg.id, msg.matchId, msg.userId, msg.userName, msg.role, msg.text, msg.timestamp);
+      .run(
+        msg.id,
+        msg.matchId,
+        msg.userId,
+        msg.userName,
+        msg.role,
+        msg.text,
+        msg.replyTo ? JSON.stringify(msg.replyTo) : null,
+        msg.timestamp,
+      );
     return msg;
+  }
+
+  getMessageReactions(matchId: string, messageId: string): ChatReactionSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT emoji, user_id FROM chat_reactions
+         WHERE match_id = ? AND message_id = ?
+         ORDER BY created_at ASC`,
+      )
+      .all(matchId, messageId) as SqlRow[];
+
+    const byEmoji = new Map<ReactionEmoji, string[]>();
+    for (const row of rows) {
+      const emoji = String(row.emoji) as ReactionEmoji;
+      const list = byEmoji.get(emoji) || [];
+      list.push(String(row.user_id));
+      byEmoji.set(emoji, list);
+    }
+
+    return Array.from(byEmoji.entries()).map(([emoji, userIds]) => ({
+      emoji,
+      count: userIds.length,
+      userIds,
+    }));
+  }
+
+  toggleChatReaction(
+    matchId: string,
+    messageId: string,
+    userId: string,
+    emoji: ReactionEmoji,
+  ): ChatReactionSummary[] | null {
+    const msgExists = this.db
+      .prepare(`SELECT 1 AS found FROM chat_messages WHERE id = ? AND match_id = ? LIMIT 1`)
+      .get(messageId, matchId) as SqlRow | undefined;
+    if (!msgExists) return null;
+
+    const existing = this.db
+      .prepare(
+        `SELECT 1 AS found FROM chat_reactions
+         WHERE message_id = ? AND user_id = ? AND emoji = ? LIMIT 1`,
+      )
+      .get(messageId, userId, emoji) as SqlRow | undefined;
+
+    if (existing) {
+      this.db
+        .prepare(
+          `DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?`,
+        )
+        .run(messageId, userId, emoji);
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO chat_reactions (message_id, match_id, user_id, emoji, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(messageId, matchId, userId, emoji, new Date().toISOString());
+    }
+
+    return this.getMessageReactions(matchId, messageId);
   }
 
   getChatHistory(matchId: string, limit = 100): ChatMessage[] {
@@ -603,15 +699,59 @@ export class KrikbuzzDatabase {
       )
       .all(matchId, safeLimit) as SqlRow[];
 
-    return rows.map((row) => ({
-      id: String(row.id),
-      matchId: String(row.match_id),
-      userId: String(row.user_id),
-      userName: String(row.user_name),
-      role: String(row.role) as UserRole,
-      text: String(row.text),
-      timestamp: String(row.timestamp),
-    }));
+    if (rows.length === 0) return [];
+
+    const reactionRows = this.db
+      .prepare(
+        `SELECT message_id, emoji, user_id FROM chat_reactions
+         WHERE match_id = ? ORDER BY created_at ASC`,
+      )
+      .all(matchId) as SqlRow[];
+
+    const reactionsByMsg = new Map<string, Map<ReactionEmoji, string[]>>();
+    for (const r of reactionRows) {
+      const msgId = String(r.message_id);
+      const emoji = String(r.emoji) as ReactionEmoji;
+      let emojiMap = reactionsByMsg.get(msgId);
+      if (!emojiMap) {
+        emojiMap = new Map();
+        reactionsByMsg.set(msgId, emojiMap);
+      }
+      const list = emojiMap.get(emoji) || [];
+      list.push(String(r.user_id));
+      emojiMap.set(emoji, list);
+    }
+
+    return rows.map((row) => {
+      const id = String(row.id);
+      const emojiMap = reactionsByMsg.get(id);
+      const reactions: ChatReactionSummary[] = emojiMap
+        ? Array.from(emojiMap.entries()).map(([emoji, userIds]) => ({
+            emoji,
+            count: userIds.length,
+            userIds,
+          }))
+        : [];
+      let replyTo: ChatReplyRef | null = null;
+      if (row.reply_to_json) {
+        try {
+          replyTo = JSON.parse(String(row.reply_to_json)) as ChatReplyRef;
+        } catch {
+          replyTo = null;
+        }
+      }
+      return {
+        id,
+        matchId: String(row.match_id),
+        userId: String(row.user_id),
+        userName: String(row.user_name),
+        role: String(row.role) as UserRole,
+        text: String(row.text),
+        replyTo,
+        reactions,
+        timestamp: String(row.timestamp),
+      };
+    });
   }
 
   // ---------------- Innings Summaries ----------------

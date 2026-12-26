@@ -29,6 +29,18 @@ function serializeHubEvent(event: HubEvent): string {
         ...event.message,
         message: event.message,
       });
+    case 'chat_reaction':
+      return JSON.stringify({
+        type: 'chat_reaction',
+        messageId: event.messageId,
+        reactions: event.reactions,
+      });
+    case 'presence':
+      return JSON.stringify({
+        type: 'presence',
+        matchId: event.matchId,
+        count: event.count,
+      });
     case 'leaderboard':
       return JSON.stringify({
         type: 'leaderboard',
@@ -118,6 +130,7 @@ export class MatchWebSocketHub {
 
       entry.replaying = false;
       this.sendRaw(ws, JSON.stringify({ type: 'replay_complete', count: missedBalls.length }));
+      this.broadcastPresence(matchId);
     });
 
     this.unsubscribeBus = bus.subscribe((event) => {
@@ -184,11 +197,25 @@ export class MatchWebSocketHub {
     }
   }
 
+  private broadcastPresence(matchId: string): void {
+    const count = this.clientsByMatch.get(matchId)?.size || 0;
+    const payload = JSON.stringify({ type: 'presence', matchId, count });
+    const set = this.clientsByMatch.get(matchId);
+    if (!set) return;
+    for (const entry of set) {
+      this.sendRaw(entry.ws, payload);
+    }
+  }
+
   private removeClient(entry: ClientEntry): void {
     const set = this.clientsByMatch.get(entry.matchId);
     if (!set) return;
     set.delete(entry);
-    if (set.size === 0) this.clientsByMatch.delete(entry.matchId);
+    if (set.size === 0) {
+      this.clientsByMatch.delete(entry.matchId);
+      return;
+    }
+    this.broadcastPresence(entry.matchId);
   }
 
   async close(): Promise<void> {

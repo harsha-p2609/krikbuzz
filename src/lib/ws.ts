@@ -1,10 +1,18 @@
-import type { BallEvent, ChatMessage, InningsSummary, LeaderboardEntry } from '../types/cricket';
+import type {
+  BallEvent,
+  ChatMessage,
+  ChatReactionSummary,
+  InningsSummary,
+  LeaderboardEntry,
+} from '../types/cricket';
 import { buildWsUrl } from './config';
 
 export type WsIncomingMessage =
   | ({ type: 'ball' } & BallEvent)
   | ({ type: 'commentary'; seq: number; commentary: string })
   | ({ type: 'chat'; message: ChatMessage } | ({ type: 'chat' } & ChatMessage))
+  | { type: 'chat_reaction'; messageId: string; reactions: ChatReactionSummary[] }
+  | { type: 'presence'; matchId?: string; count: number }
   | { type: 'leaderboard'; leaderboard: LeaderboardEntry[] }
   | { type: 'innings_summary'; summary: InningsSummary }
   | { type: 'match_reset'; matchId?: string }

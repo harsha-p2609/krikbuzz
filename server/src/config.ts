@@ -53,6 +53,9 @@ export interface ServerConfig {
   groqModel: string;
   openRouterApiKey: string;
   openRouterModel: string;
+  cricketApiKey: string;
+  cricketApiBaseUrl: string;
+  realMatchCacheMs: number;
 }
 
 export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
@@ -64,6 +67,7 @@ export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
 
   const parsedInterval = Number(process.env.BALL_INTERVAL_MS || '2800');
   const parsedOvers = Number(process.env.DEMO_OVERS_LIMIT || '5');
+  const parsedCacheSec = Number(process.env.REAL_MATCH_CACHE_SECONDS || '60');
   const parsedExpiry = Number(process.env.JWT_EXPIRES_IN_SECONDS || '604800');
 
   return {
@@ -94,6 +98,16 @@ export function readConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
     openRouterApiKey: (process.env.OPENROUTER_API_KEY || '').trim(),
     openRouterModel: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
+    cricketApiKey: (
+      process.env.CRICKET_API_KEY ||
+      process.env.CRICKETDATA_API_KEY ||
+      ''
+    ).trim(),
+    cricketApiBaseUrl: (process.env.CRICKET_API_BASE_URL || 'https://api.cricapi.com/v1')
+      .trim()
+      .replace(/\/+$/, ''),
+    realMatchCacheMs:
+      Number.isFinite(parsedCacheSec) && parsedCacheSec >= 15 ? parsedCacheSec * 1000 : 60_000,
     ...overrides,
   };
 }

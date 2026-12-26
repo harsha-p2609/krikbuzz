@@ -390,4 +390,121 @@ describe('Krikbuzz Live backend contract tests', () => {
     expect(inn1).toBeDefined();
     expect(inn1!.highlights).toHaveLength(3);
   });
+
+  it('supports simultaneous chat, match-moment replies, persistent reactions, and presence', async () => {
+    const fan2Signup = await fetch(`${ctx.baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'fan2@example.com',
+        password: 'password123',
+        name: 'Fan Two',
+      }),
+    });
+    expect(fan2Signup.status).toBe(201);
+    const fan2 = (await fan2Signup.json()) as { token: string; user: { id: string } };
+
+    const ws1 = new WebSocket(`${ctx.wsBaseUrl}/ws?matchId=demo&since=999`);
+    const ws2 = new WebSocket(`${ctx.wsBaseUrl}/ws?matchId=demo&since=999`);
+
+    const waitReady = (ws: WebSocket) =>
+      new Promise<void>((resolve, reject) => {
+        ws.on('message', (raw) => {
+          const msg = JSON.parse(raw.toString()) as { type: string };
+          if (msg.type === 'replay_complete') resolve();
+        });
+        ws.on('error', reject);
+      });
+
+    await Promise.all([waitReady(ws1), waitReady(ws2)]);
+
+    const reactionBroadcast = new Promise<{ messageId: string; reactions: Array<{ emoji: string; count: number }> }>(
+      (resolve) => {
+        ws2.on('message', (raw) => {
+          const msg = JSON.parse(raw.toString()) as {
+            type: string;
+            messageId?: string;
+            reactions?: Array<{ emoji: string; count: number }>;
+          };
+          if (msg.type === 'chat_reaction' && msg.messageId && msg.reactions) {
+            resolve({ messageId: msg.messageId, reactions: msg.reactions });
+          }
+        });
+      },
+    );
+
+    // Send simultaneously from two distinct users (including a reply to ball #1 and a long message).
+    const longText = 'What a match! '.repeat(14).trim();
+    const [resA, resB] = await Promise.all([
+      fetch(`${ctx.baseUrl}/api/matches/demo/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${fan2.token}`,
+        },
+        body: JSON.stringify({
+          text: longText,
+          replyTo: { kind: 'ball', id: 'ball-1', seq: 1, label: 'SIX! (0.1)', snippet: 'Massive hit' },
+        }),
+      }),
+      fetch(`${ctx.baseUrl}/api/matches/demo/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ text: 'Welcome to Fan Chat 2.0!' }),
+      }),
+    ]);
+
+    expect(resA.status).toBe(201);
+    expect(resB.status).toBe(201);
+    const msgA = (await resA.json()) as { id: string; replyTo?: { seq?: number } };
+    expect(msgA.replyTo?.seq).toBe(1);
+
+    // Reject unsupported emoji.
+    const badEmoji = await fetch(`${ctx.baseUrl}/api/matches/demo/chat/${msgA.id}/reactions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fan2.token}`,
+      },
+      body: JSON.stringify({ emoji: 'INVALID' }),
+    });
+    expect(badEmoji.status).toBe(400);
+
+    // Add reaction (broadcasts over WS).
+    const reactAdd = await fetch(`${ctx.baseUrl}/api/matches/demo/chat/${msgA.id}/reactions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fan2.token}`,
+      },
+      body: JSON.stringify({ emoji: '🔥' }),
+    });
+    expect(reactAdd.status).toBe(200);
+    const added = (await reactAdd.json()) as { reactions: Array<{ emoji: string; count: number }> };
+    expect(added.reactions).toHaveLength(1);
+    expect(added.reactions[0].count).toBe(1);
+
+    const wsEvent = await reactionBroadcast;
+    expect(wsEvent.messageId).toBe(msgA.id);
+    expect(wsEvent.reactions[0].emoji).toBe('🔥');
+
+    // Toggle same reaction again -> removes it instead of duplicating.
+    const reactRemove = await fetch(`${ctx.baseUrl}/api/matches/demo/chat/${msgA.id}/reactions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fan2.token}`,
+      },
+      body: JSON.stringify({ emoji: '🔥' }),
+    });
+    expect(reactRemove.status).toBe(200);
+    const removed = (await reactRemove.json()) as { reactions: Array<{ emoji: string; count: number }> };
+    expect(removed.reactions).toHaveLength(0);
+
+    ws1.close();
+    ws2.close();
+  });
 });

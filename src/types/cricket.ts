@@ -167,6 +167,22 @@ export interface LeaderboardEntry {
   totalPredictions: number;
 }
 
+export type ReactionEmoji = '❤️' | '🔥' | '👏' | '🏏' | '😂';
+
+export interface ChatReactionSummary {
+  emoji: ReactionEmoji;
+  count: number;
+  userIds: string[];
+}
+
+export interface ChatReplyRef {
+  kind: 'message' | 'ball';
+  id: string;
+  seq?: number;
+  label: string;
+  snippet: string;
+}
+
 export interface ChatMessage {
   id: string;
   matchId: string;
@@ -175,6 +191,8 @@ export interface ChatMessage {
   role: UserRole;
   text: string;
   timestamp: string;
+  replyTo?: ChatReplyRef | null;
+  reactions?: ChatReactionSummary[];
 }
 
 export interface AskResponse {
@@ -201,3 +219,103 @@ export type ConnectionState =
   | 'simulation';
 
 export type DataSourceMode = 'auto' | 'api' | 'mock';
+
+// ---------------- Real-Time Provider Match Types (strictly isolated from demo) ----------------
+
+export type RealMatchCategory = 'live' | 'upcoming' | 'completed';
+
+export type RealCompetitionGroup =
+  | 'International'
+  | 'IPL'
+  | 'T20 Leagues'
+  | 'Domestic'
+  | 'Other';
+
+export interface RealTeamInfo {
+  name: string;
+  shortName: string;
+  img: string | null;
+}
+
+export interface RealInningsScore {
+  inning: string;
+  runs: number;
+  wickets: number;
+  overs: number;
+}
+
+export interface RealMatchSummary {
+  id: string;
+  name: string;
+  tournament: string;
+  competition: RealCompetitionGroup;
+  matchType: string;
+  statusText: string;
+  category: RealMatchCategory;
+  venue: string;
+  dateTimeGMT: string | null;
+  teams: RealTeamInfo[];
+  scores: RealInningsScore[];
+  matchStarted: boolean;
+  matchEnded: boolean;
+  isDemo: false;
+}
+
+export interface RealBattingRow {
+  batter: string;
+  dismissal: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+}
+
+export interface RealBowlingRow {
+  bowler: string;
+  overs: number;
+  maidens: number;
+  runs: number;
+  wickets: number;
+  economy: number;
+}
+
+export interface RealInningsScorecard {
+  inning: string;
+  batting: RealBattingRow[];
+  bowling: RealBowlingRow[];
+  extrasText: string | null;
+  totalsText: string | null;
+}
+
+export interface RealBallEvent {
+  id: string;
+  inning: string;
+  over: string;
+  runs: string;
+  description: string;
+}
+
+export interface RealMatchesPayload {
+  configured: boolean;
+  provider: string;
+  lastUpdated: string | null;
+  cacheTtlSeconds: number;
+  matches: RealMatchSummary[];
+  rateLimited?: boolean;
+  stale?: boolean;
+  error?: string;
+}
+
+export interface RealMatchDetailPayload {
+  configured: boolean;
+  provider: string;
+  lastUpdated: string | null;
+  match: RealMatchSummary | null;
+  scorecard: RealInningsScorecard[];
+  balls: RealBallEvent[];
+  ballsAvailable: boolean;
+  rateLimited?: boolean;
+  stale?: boolean;
+  error?: string;
+}
