@@ -1,5 +1,7 @@
 # Krikbuzz Live
 
+**Live Demo:** https://krikbuzz-o3lz.onrender.com *(single-service Render deployment serving the frontend, REST API, WebSockets, MongoDB Atlas, Groq `qwen/qwen3.8-27b`, and the always-live `demo` simulator; free-tier instances may take ~30–60s to wake after inactivity)*
+
 Mobile-first real-time cricket match centre built with React, TypeScript, Vite, Tailwind CSS, Three.js / React Three Fiber, Express, WebSockets (`ws`), MongoDB (`mongodb` driver with zero-config SQLite fallback via `node:sqlite`), and optional Redis pub/sub scaling.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence flow, ER data model, AI grounding pipeline, and scaling trade-offs.
@@ -255,7 +257,8 @@ This project uses AI in two places:
 - [x] Real-Time Cricket Matches integration strictly isolated from the `demo` match (no fake real matches when unconfigured)
 - [x] Per-tab `sessionStorage` auth isolation for concurrent multi-account testing
 - [x] Multi-stage `Dockerfile`, `docker-compose.yml` (2 WS hubs + Redis + nginx), and GitHub Actions CI workflow (`.github/workflows/ci.yml`)
+- [x] Deployed full-stack on Render (`https://krikbuzz-o3lz.onrender.com`) with `dbDriver: "mongodb"`, `llmProvider: "groq"`, and `simulatorEnabled: true`
 - [ ] Verify repository visibility is set to **Public** on GitHub
 - [ ] Keep `.env` untracked and rotate any `MONGODB_URI` password, `CRICKET_API_KEY`, or LLM key pasted into chat/screenshots before public submission
-- [ ] Deploy publicly, test live link in an incognito window, and connect a custom domain (`VITE_SITE_URL` / `VITE_SUPPORT_EMAIL`)
-- [ ] Set production `MONGODB_URI`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CORS_ORIGIN`, `SEED_DEMO_FAN=false`, `CRICKET_API_KEY` (optional), and an LLM API key in the host environment
+- [ ] Test the live Render link in an incognito window and optionally connect a custom domain (`VITE_SITE_URL` / `VITE_SUPPORT_EMAIL`)
+- [ ] Confirm production `ADMIN_PASSWORD`, `SEED_DEMO_FAN`, and rotated keys are updated in Render Environment Variables
