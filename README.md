@@ -72,7 +72,8 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for system diagrams, replay sequence fl
 
 | Method & Path | Auth | Notes |
 | --- | --- | --- |
-| `GET /api/health` | Public | Returns `{ "status": "ok" }` |
+| `GET /api/health` | Public | Returns `{ "status": "ok" }` (includes `X-Instance-Id` response header) |
+| `GET /api/status` | Public | Returns `{ instanceId, pubsubMode, connectedClients, simulatorEnabled, llmProvider }` |
 | `GET /api/auth/me` | Bearer | Returns `{ "user" }` for active session validation |
 | `POST /api/auth/signup` | Public | `{ email, password, name }` -> `{ token, user }` (always assigns `fan`) |
 | `POST /api/auth/login` | Public | `{ email, password }` -> `{ token, user }` |
@@ -166,7 +167,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs these checks on every push and 
 
 ```bash
 npm run typecheck   # Type-checks frontend and backend
-npm test            # Runs 3 test files (21 tests), including 50-client WS fan-out < 1s
+npm test            # Runs 5 test files (28 tests), including 50-client WS fan-out < 1s & 2-instance hub test
 npm run build       # Builds dist/ (Vite) and dist-server/ (TypeScript)
 ```
 
@@ -174,6 +175,8 @@ Test coverage highlights:
 - `src/lib/__tests__/cricketMath.test.ts`: overs (legal balls only), extras, batter/bowler stats, `seq` replay deduplication, prediction scoring (`10`/`3`/`0`).
 - `src/lib/__tests__/mockService.test.ts`: local demo role checks, prediction lock/duplicate rules, chat 422/429, and grounded Q&A refusal.
 - `server/src/__tests__/contract.test.ts`: health and security headers, malformed JSON 400, signup/login/`/api/auth/me`, admin-only simulate (401/403/201), `/api/matches/:id`, replay ordering, 50 concurrent WebSocket clients receiving live balls under 1s, prediction lock/no-double/leaderboard scoring, chat 422 moderation and 429 rate limit, `isGroundedText` number guard, async commentary persistence, and G2 3-highlight innings summaries.
+- `server/src/__tests__/scaling.test.ts`: verifies `X-Instance-Id`, `GET /api/status` without altering `/api/health`, and cross-instance fan-out from `hub-1` to a client connected only to `hub-2` within 1s (G1).
+- `src/lib/__tests__/ballAnimation.test.ts`: verifies outcome-to-animation specs (`DOT BALL`, `1 RUN`, `2 RUNS`, `3 RUNS`, `FOUR!`, `SIX!`, `WICKET!`, `WIDE BALL`, `NO BALL`).
 
 ## Walkthrough notes
 

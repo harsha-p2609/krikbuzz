@@ -292,22 +292,28 @@ export class MatchSimulator {
         }
       }
 
-      // Check innings completion and emit 3-highlight summary (G2).
+      // Check innings completion and emit 3-highlight summary asynchronously (G2).
       const updatedBalls = this.db.getAllBalls(this.matchId);
       const stateAfter = computeMatchState(match, updatedBalls);
-      const currentInn = this.innings === 1 ? stateAfter.innings1 : stateAfter.innings2;
+      const completedInnings = this.innings;
+      const currentInn = completedInnings === 1 ? stateAfter.innings1 : stateAfter.innings2;
       if (currentInn?.isComplete) {
         const existingSummaries = this.db.getSummaries(this.matchId);
-        if (!existingSummaries.some((s) => s.innings === this.innings)) {
-          const summary = await this.ai.generateInningsSummary(match, updatedBalls, this.innings);
-          if (summary) {
-            this.db.saveSummary(this.matchId, summary);
-            await this.bus.publish({
-              kind: 'innings_summary',
-              matchId: this.matchId,
-              summary,
+        if (!existingSummaries.some((s) => s.innings === completedInnings)) {
+          void this.ai
+            .generateInningsSummary(match, updatedBalls, completedInnings)
+            .then(async (summary) => {
+              if (!summary) return;
+              this.db.saveSummary(this.matchId, summary);
+              await this.bus.publish({
+                kind: 'innings_summary',
+                matchId: this.matchId,
+                summary,
+              });
+            })
+            .catch(() => {
+              // Never interrupt the live simulator loop on summary errors.
             });
-          }
         }
       }
 

@@ -36,10 +36,11 @@ export interface AppDependencies {
   bus: PubSubBus;
   ai: AiService;
   simulator: MatchSimulator;
+  getConnectedClients?: () => number;
 }
 
 export function createApp(deps: AppDependencies) {
-  const { config, db, bus, ai, simulator } = deps;
+  const { config, db, bus, ai, simulator, getConnectedClients } = deps;
   const app = express();
 
   const { requireAuth, requireRole } = createAuthMiddleware(config.jwtSecret, (userId) =>
@@ -51,6 +52,7 @@ export function createApp(deps: AppDependencies) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Instance-Id', config.instanceId);
     next();
   });
   app.use(
@@ -71,9 +73,28 @@ export function createApp(deps: AppDependencies) {
     next(err);
   });
 
-  // ---------------- Health ----------------
+  // ---------------- Health & Runtime Status ----------------
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  app.get('/api/status', (_req, res) => {
+    const llmProvider = config.geminiApiKey
+      ? 'gemini'
+      : config.groqApiKey
+        ? 'groq'
+        : config.openRouterApiKey
+          ? 'openrouter'
+          : 'fallback';
+    res.json({
+      status: 'ok',
+      instanceId: config.instanceId,
+      pubsubMode: bus.mode,
+      connectedClients: getConnectedClients ? getConnectedClients() : 0,
+      simulatorEnabled: config.enableSimulator,
+      ballIntervalMs: config.ballIntervalMs,
+      llmProvider,
+    });
   });
 
   // ---------------- Auth (M1) ----------------

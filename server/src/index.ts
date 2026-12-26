@@ -35,9 +35,18 @@ async function main() {
     }
   }
 
-  const app = createApp({ config, db, bus, ai, simulator });
+  let wsHubRef: MatchWebSocketHub | null = null;
+  const app = createApp({
+    config,
+    db,
+    bus,
+    ai,
+    simulator,
+    getConnectedClients: () => (wsHubRef ? wsHubRef.getConnectedClientCount() : 0),
+  });
   const server = http.createServer(app);
   const wsHub = new MatchWebSocketHub(server, db, bus);
+  wsHubRef = wsHub;
 
   server.listen(config.port, config.host, () => {
     console.log(

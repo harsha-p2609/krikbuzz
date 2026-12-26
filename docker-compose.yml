@@ -3,6 +3,11 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   api-1:
     build: .
@@ -20,7 +25,8 @@ services:
       CORS_ORIGIN: "*"
       SERVE_STATIC: "true"
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   api-2:
     build: .
@@ -37,7 +43,8 @@ services:
       CORS_ORIGIN: "*"
       SERVE_STATIC: "true"
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   nginx:
     image: nginx:alpine
